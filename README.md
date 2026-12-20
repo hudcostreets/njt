@@ -90,7 +90,7 @@ Public-records (OPRA) responses gathered by HCCS volunteers, 2022–25. Mostly P
 Received but not in Drive yet: FY25 fare recovery + ridership (bus and light rail), and HBLR fare recovery.
 
 ### 4. Related work
-- [Hudson County Bus Service][hcbs] (by an HCCS volunteer): 54 routes clipped to Hudson County, ranked by scheduled trips (weekday/Sat/Sun, AM/PM peak, peak hour, span), built from the static bus GTFS via Transitland. It uses trips as a stand-in for ridership.
+- [Hudson County Bus Service][hcbs] (by [@brittanyjeffery], an HCCS volunteer): 54 routes clipped to Hudson County, ranked by scheduled trips (weekday/Sat/Sun, AM/PM peak, peak hour, span), built from the static bus GTFS via Transitland. It uses trips as a stand-in for ridership.
 - [njtracks.app] (uses the [`bamnet/njtapi`] Go wrapper): rail; archives its own delay history.
 
 ## Bus-frequency map
@@ -106,6 +106,9 @@ Received but not in Drive yet: FY25 fare recovery + ridership (bus and light rai
 - Archive the GTFS-RT feeds and static GTFS snapshots → speeds, bunching, reliability, cancellations and crowding by corridor (e.g. JFK Blvd, Bergen Ave), plus service changes between "picks": the evidence base for bus lanes and BRT. Design: [`specs/gtfs-archive.md`](specs/gtfs-archive.md).
 - Extract the rest of the OPRA PDFs into tidy tables.
 
+## License
+The code is [MIT](LICENSE). That doesn't cover the data, which comes from NJ TRANSIT (see [Using the data elsewhere](#using-the-data-elsewhere)).
+
 [`bus_data.zip`]: https://www.njtransit.com/bus_data.zip
 [`rail_data.zip`]: https://www.njtransit.com/rail_data.zip
 [tl-bus]: https://www.transit.land/feeds/f-dr5-nj~transit~bus
@@ -120,5 +123,6 @@ Received but not in Drive yet: FY25 fare recovery + ridership (bus and light rai
 [rail-swagger]: https://raildata.njtransit.com/swagger/index.html
 [drive]: https://drive.google.com/drive/folders/1IkeX8EOavWC1uUa1eHIIbVmE8i5tDuwE
 [hcbs]: https://neon-basbousa-161593.netlify.app/
+[@brittanyjeffery]: https://github.com/brittanyjeffery
 [njtracks.app]: https://njtracks.app/
 [`bamnet/njtapi`]: https://github.com/bamnet/njtapi
