@@ -1,0 +1,45 @@
+/** R2 key layout (bucket `njt`). All times are UTC. See `specs/gtfs-archive.md`. */
+
+export type Feed = 'vehicles' | 'trips' | 'alerts';
+export const FEEDS: Feed[] = ['vehicles', 'trips', 'alerts'];
+
+const iso = (ms: number): string => new Date(ms).toISOString();
+
+/** `YYYY-MM-DD` */
+export const dateStr = (ms: number): string => iso(ms).slice(0, 10);
+
+/** `YYYY-MM-DD/HH-MM` */
+export const minuteStr = (ms: number): string => `${dateStr(ms)}/${iso(ms).slice(11, 16).replace(':', '-')}`;
+
+/** Inverse of `minuteStr`, for any key ending in `YYYY-MM-DD/HH-MM.<ext>` */
+export function parseMinute(key: string): number {
+	const m = key.match(/(\d{4}-\d{2}-\d{2})\/(\d{2})-(\d{2})\.\w+$/);
+	if (!m) throw new Error(`Not a minute key: ${key}`);
+	return Date.parse(`${m[1]}T${m[2]}:${m[3]}:00Z`);
+}
+
+/** Raw snapshot: named by the feed's own header timestamp, plus a content hash so that two
+ *  different payloads stamped with the same second can't overwrite each other. */
+export const walKey = (feed: Feed, headerTs: number, sha256: string): string =>
+	`wal/${feed}/${dateStr(headerTs * 1000)}/${iso(headerTs * 1000).slice(11, 19).replaceAll(':', '')}Z-${sha256.slice(0, 8)}.pb`;
+
+/** Where a feed's snapshots from `ms` on start, in key order */
+export const walFrom = (feed: Feed, ms: number): string => `wal/${feed}/${dateStr(ms)}/${iso(ms).slice(11, 19).replaceAll(':', '')}Z`;
+
+export const TRACKS_PREFIX = 'derived/tracks/v1/';
+/** One UTC hour of bus movement (`tracks.ts`) */
+export const tracksKey = (ms: number): string => `${TRACKS_PREFIX}${dateStr(ms)}/${iso(ms).slice(11, 13)}.bin.gz`;
+/** Inverse of `tracksKey` */
+export function parseTracksKey(key: string): number {
+	const m = key.match(/(\d{4}-\d{2}-\d{2})\/(\d{2})\.bin\.gz$/);
+	if (!m) throw new Error(`Not a tracks key: ${key}`);
+	return Date.parse(`${m[1]}T${m[2]}:00:00Z`);
+}
+
+export const heartbeatKey = (ms: number): string => `heartbeat/${minuteStr(ms)}.txt`;
+export const tickKey = (ms: number): string => `ticks/${minuteStr(ms)}.json`;
+export const staticKey = (source: string, version: string): string => `static/${source}/${version}.zip`;
+export const staticStateKey = (source: string): string => `state/static/${source}.json`;
+export const historyKey = (date: string): string => `history/${date}.json`;
+export const HEALTH_KEY = 'state/health.json';
+export const ALERTS_KEY = 'state/alerts.json';

@@ -1,0 +1,191 @@
+/**
+ * The site's Worker (Workers + static assets): serves the app from `env.ASSETS`, rewriting each page's title and
+ * link-preview tags for its URL. Also:
+ * - `/api/files/*`: `@rdub/file-tree` list/get over the R2 bucket `njt`, behind `/files/*`
+ * - `/api/health`: the latest health check, hourly history and schedule versions, behind `/health`
+ * - `/api/tracks`, `/api/tracks/{date}/{hour}`: bus movement, behind `/replay`
+ * - `/og/index.png?t=&s=`, `/og/health.png`: link-preview cards (`og.ts`)
+ *
+ * Any site may read the `/api/` responses, and `/data/*` (`_headers`).
+ *
+ * `run_worker_first` (`wrangler.jsonc`) sends only those paths here; other static files skip it. Read-only: everything
+ * in the bucket is written by `../../workers`.
+ */
+import { createHandlers } from '@rdub/file-tree/server'
+import { R2Store } from '@rdub/file-tree/stores/r2'
+import { PERIODS, type Period } from '../src/lib/corridors'
+import type { DayHistory, Health, HealthPayload } from '../src/lib/health'
+import { pageOf } from '../src/lib/pages'
+import { pageSection, SECTION_KEY } from '../src/lib/sections'
+import type { TracksIndex } from '../src/lib/replay'
+import { FEEDS, minuteStr, parseTracksKey, TRACKS_PREFIX, tracksKey } from '../../workers/lib/keys'
+import type { Tick } from '../../workers/lib/tick'
+import { healthCard, mapCard, mapTitles, png, type MapView } from './og'
+
+interface Env {
+  ASSETS: Fetcher
+  BUCKET: R2Bucket
+  CF_VERSION_METADATA: WorkerVersionMetadata
+}
+
+const FILES_API = '/api/files'
+/** What `/files` shows. `state/` (the Workers' scratch) isn't listed. */
+const FILES_PREFIXES = ['wal/', 'static/', 'ticks/', 'heartbeat/', 'history/']
+const SITE_TITLE = 'NJT data'
+const HISTORY_DAYS = 14
+const ANY_SITE = { 'access-control-allow-origin': '*' }
+const REPLAY_DAYS = 31
+
+interface OgMeta { title: string, description: string, url: string, image: string, imageAlt: string }
+
+/** The map page's own params (`MapPage.tsx`): `t` time of day, `s` only buses that stop */
+export function mapView(params: URLSearchParams): MapView {
+  const t = params.get('t')
+  return { period: PERIODS.includes(t as Period) ? t as Period : 'am', stopping: params.has('s') }
+}
+
+/** Only non-default params, in a fixed order, plus the deployed version so that a deploy gets fresh images */
+function mapImage(origin: string, { period, stopping }: MapView, version: string): string {
+  const q = new URLSearchParams()
+  if (period !== 'am') q.set('t', period)
+  if (stopping) q.set('s', '')
+  q.set('v', version)
+  return `${origin}/og/index.png?${q}`
+}
+
+export function ogMeta(url: URL, version: string): OgMeta {
+  const page = pageOf(url.pathname)
+  const section = pageSection(page, url.searchParams.get(SECTION_KEY))
+  const link = `${url.origin}${url.pathname}${url.search}`
+  if (page === 'health') return {
+    title: `${section?.title ?? 'Archive health'} — ${SITE_TITLE}`,
+    description: 'Is the archive of NJ TRANSIT bus data keeping up? Feed status, minutes captured hour by hour, and every schedule version saved.',
+    url: link,
+    image: `${url.origin}/og/health.png?v=${version}`,
+    imageAlt: 'Share of minutes captured by the NJ TRANSIT bus data archive',
+  }
+  if (page === 'replay') return {
+    title: `${section?.title ?? 'Watch the buses'} — ${SITE_TITLE}`,
+    description: 'Every NJ TRANSIT bus, replayed from the positions it reported, colored by how fast it was moving.',
+    url: link,
+    image: mapImage(url.origin, mapView(new URLSearchParams()), version),
+    imageAlt: 'Map of bus frequency in Hudson County',
+  }
+  const view = mapView(url.searchParams)
+  const { title, subtitle } = mapTitles(view)
+  const image = { image: mapImage(url.origin, view, version), imageAlt: `${title}. ${subtitle}` }
+  if (page === 'files') {
+    const path = decodeURIComponent(url.pathname.replace(/^\/files\/?/, '')).replace(/\/+$/, '')
+    return {
+      title: path ? `${path} — ${SITE_TITLE}` : `Raw data — ${SITE_TITLE}`,
+      description: 'Every bus position, trip update, service alert and schedule NJ TRANSIT has published since December 19, 2026, as received.',
+      url: link,
+      ...image,
+    }
+  }
+  return {
+    title: section && section.id !== 'map' ? `${section.title} — ${SITE_TITLE}` : `${title} — ${SITE_TITLE}`,
+    description: `${subtitle}. Every NJ TRANSIT route on each street combined, from the published schedule.`,
+    url: link,
+    ...image,
+  }
+}
+
+/** When each feed was last fetched, from the newest of the last few minutes' records */
+async function lastFetched(bucket: R2Bucket, now = Date.now()): Promise<HealthPayload['fetched']> {
+  const { objects } = await bucket.list({ prefix: 'ticks/', startAfter: `ticks/${minuteStr(now - 10 * 60_000)}` })
+  const tick = objects.length ? await (await bucket.get(objects[objects.length - 1].key))!.json<Tick>() : null
+  return Object.fromEntries(FEEDS.flatMap(f => {
+    const ok = (tick?.samples[f] ?? []).filter(s => s.outcome !== 'error')
+    return ok.length ? [[f, Math.max(...ok.map(s => s.polled_at))]] : []
+  }))
+}
+
+async function healthPayload(bucket: R2Bucket): Promise<HealthPayload> {
+  const json = async <T>(key: string): Promise<T | null> => (await bucket.get(key))?.json<T>() ?? null
+  const [health, alerts, fetched, days, files] = await Promise.all([
+    json<Health>('state/health.json'),
+    json<{ firing: Record<string, unknown> }>('state/alerts.json'),
+    lastFetched(bucket),
+    bucket.list({ prefix: 'history/' }),
+    bucket.list({ prefix: 'static/' }),
+  ])
+  // Either outgrowing one page (1000 keys) would silently drop the newest
+  if (days.truncated || files.truncated) throw new Error('Listing needs paging')
+  const history = await Promise.all(days.objects.slice(-HISTORY_DAYS).map(async ({ key }) => (await json<DayHistory>(key))!))
+  return {
+    health,
+    fetched,
+    firing: Object.keys(alerts?.firing ?? {}),
+    history,
+    schedules: files.objects.map(({ key, size, uploaded }) => {
+      const [, source, file] = key.split('/')
+      return { source, version: file.replace(/\.zip$/, ''), key, bytes: size, stored_at: uploaded.getTime() / 1000 }
+    }),
+  }
+}
+
+async function tracksIndex(bucket: R2Bucket, now = Date.now()): Promise<TracksIndex> {
+  const hours: TracksIndex['hours'] = []
+  for (let cursor: string | undefined; ;) {
+    const page = await bucket.list({ prefix: TRACKS_PREFIX, startAfter: tracksKey(now - REPLAY_DAYS * 86_400_000), include: ['customMetadata'], cursor })
+    hours.push(...page.objects.map(({ key, customMetadata }) => ({ start: parseTracksKey(key) / 1000, buses: JSON.parse(customMetadata!.buses) as (number | null)[] })))
+    if (!page.truncated) return { hours }
+    cursor = page.cursor
+  }
+}
+
+/** Already gzipped in R2, so passed through as is */
+async function tracksFile(bucket: R2Bucket, key: string): Promise<Response> {
+  const file = await bucket.get(key)
+  if (!file) return new Response('Not found\n', { status: 404 })
+  return new Response(file.body, {
+    headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', 'cache-control': 'public, max-age=86400', etag: file.httpEtag, ...ANY_SITE },
+    encodeBody: 'manual',
+  })
+}
+
+async function cached(request: Request, ctx: ExecutionContext, make: () => Promise<Response>): Promise<Response> {
+  const hit = await caches.default.match(request)
+  if (hit) return hit
+  const response = await make()
+  if (response.ok) ctx.waitUntil(caches.default.put(request, response.clone()))
+  return response
+}
+
+const setContent = (value: string): HTMLRewriterElementContentHandlers => ({ element(el) { el.setAttribute('content', value) } })
+
+export default {
+  async fetch(request, env, ctx): Promise<Response> {
+    const url = new URL(request.url)
+    if (url.pathname.startsWith(`${FILES_API}/`)) {
+      const handlers = createHandlers(R2Store(env.BUCKET, { prefixes: FILES_PREFIXES, bucketName: 'njt' }), { basePath: FILES_API, corsOrigin: '*' })
+      return await handlers.handle(request) ?? new Response('Not found\n', { status: 404 })
+    }
+    if (url.pathname === '/api/health') {
+      return cached(request, ctx, async () => Response.json(await healthPayload(env.BUCKET), { headers: { 'cache-control': 'public, max-age=30', ...ANY_SITE } }))
+    }
+    if (url.pathname === '/api/tracks') {
+      return cached(request, ctx, async () => Response.json(await tracksIndex(env.BUCKET), { headers: { 'cache-control': 'public, max-age=300', ...ANY_SITE } }))
+    }
+    const hour = url.pathname.match(/^\/api\/tracks\/(\d{4}-\d{2}-\d{2}\/\d{2})$/)
+    if (hour) return tracksFile(env.BUCKET, `${TRACKS_PREFIX}${hour[1]}.bin.gz`)
+    if (url.pathname === '/og/index.png') return cached(request, ctx, () => png(mapCard(mapView(url.searchParams)), 604800))
+    if (url.pathname === '/og/health.png') return cached(request, ctx, async () => png(healthCard(await healthPayload(env.BUCKET)), 3600))
+    if (/^\/(api|og)\//.test(url.pathname)) return new Response('Not found\n', { status: 404 })
+
+    const response = await env.ASSETS.fetch(request)
+    if (!response.headers.get('content-type')?.includes('text/html')) return response
+    // `wrangler dev` has no version id
+    const meta = ogMeta(url, env.CF_VERSION_METADATA.id.slice(0, 8) || 'dev')
+    return new HTMLRewriter()
+      .on('title', { element(el) { el.setInnerContent(meta.title) } })
+      .on('meta[name="description"]', setContent(meta.description))
+      .on('meta[property="og:title"]', setContent(meta.title))
+      .on('meta[property="og:description"]', setContent(meta.description))
+      .on('meta[property="og:url"]', setContent(meta.url))
+      .on('meta[property="og:image"]', setContent(meta.image))
+      .on('meta[property="og:image:alt"]', setContent(meta.imageAlt))
+      .transform(response)
+  },
+} satisfies ExportedHandler<Env>

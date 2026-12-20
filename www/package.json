@@ -1,0 +1,100 @@
+{
+  "name": "njt-www",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "packageManager": "pnpm@10.18.1",
+  "scripts": {
+    "build": "tsc -b && vite build",
+    "clean": "rm -rf node_modules/.vite dist",
+    "deploy:worker": "pnpm og-data && pnpm build && cp worker/_headers dist/_headers && mkdir -p dist/data && cp ../corridors/corridors.geojson ../ridership/stops.geojson ../ridership/routes.json dist/data/ && wrangler deploy",
+    "dev": "vite",
+    "dev:worker": "pnpm og-data && wrangler dev",
+    "lint": "eslint .",
+    "og-data": "tsx scripts/og-data.ts",
+    "test": "vitest run",
+    "typecheck:worker": "pnpm og-data && tsc -p worker/tsconfig.json"
+  },
+  "dependencies": {
+    "@deck.gl/core": "~9.4.2",
+    "@deck.gl/extensions": "~9.4.2",
+    "@deck.gl/geo-layers": "~9.4.2",
+    "@deck.gl/layers": "~9.4.2",
+    "@deck.gl/mapbox": "~9.4.2",
+    "@deck.gl/mesh-layers": "~9.4.2",
+    "@floating-ui/react": "^0.27.19",
+    "@luma.gl/core": "~9.4.3",
+    "@rdub/file-tree": "https://github.com/runsascoded/file-tree#ca0c1d8a2b9234e0084655182605e197b9a11d10",
+    "@tanstack/react-query": "^5.102.3",
+    "gtfs-realtime-bindings": "^3.0.0",
+    "jq-web": "^0.6.2",
+    "maplibre-gl": "^5.20.0",
+    "plotly.js": "https://github.com/runsascoded/plotly.js#4b74cad1dc53d5c14b46a7ce3fbe4a85be8ed709",
+    "pltly": "https://gitlab.com/runsascoded/js/pltly/-/archive/923844276b7b569bbe6279dccef54f3bbd0592f2/pltly-923844276b7b569bbe6279dccef54f3bbd0592f2.tar.gz",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-router-dom": "^7.18.4",
+    "use-kbd": "^0.12.0",
+    "use-prms": "https://github.com/runsascoded/use-prms#9f401bc19fcd3313062d6c55d0d91c8257295b20",
+    "workers-og": "^0.0.27"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260927.1",
+    "@eslint/js": "^9.39.1",
+    "@types/geojson": "^7946.0.16",
+    "@types/node": "^24.10.1",
+    "@types/plotly.js": "^3.0.10",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@types/react-plotly.js": "^2.6.4",
+    "@vitejs/plugin-react": "^5.1.1",
+    "eslint": "^9.39.1",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "eslint-plugin-react-refresh": "^0.4.24",
+    "globals": "^16.5.0",
+    "playwright-core": "^1.66.1",
+    "pnpm-dep-source": "https://github.com/runsascoded/pnpm-dep-source#e73beb3b5b5d29b22bf001b674bc22e266a49c96",
+    "sass": "^1.97.3",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.48.0",
+    "vite": "^7.3.1",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.141.0"
+  },
+  "pnpm": {
+    "packageExtensions": {
+      "@rdub/file-tree": {
+        "peerDependenciesMeta": {
+          "@rdub/treemap": {
+            "optional": true
+          },
+          "highlight.js": {
+            "optional": true
+          },
+          "hyparquet": {
+            "optional": true
+          },
+          "jq-web": {
+            "optional": true
+          },
+          "react-markdown": {
+            "optional": true
+          },
+          "remark-gfm": {
+            "optional": true
+          },
+          "use-prms": {
+            "optional": true
+          },
+          "wa-sqlite": {
+            "optional": true
+          },
+          "yaml": {
+            "optional": true
+          }
+        }
+      }
+    }
+  }
+}

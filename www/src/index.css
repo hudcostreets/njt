@@ -1,0 +1,17 @@
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+  color: #213547;
+  background-color: #ffffff;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+/* `use-prms/sections` focuses the section it lands on (`tabindex="-1"`), so Tab continues from there; a section isn't
+   a control, so no ring (as with a native `#id` jump). */
+[data-section-target]:focus {
+  outline: none;
+}

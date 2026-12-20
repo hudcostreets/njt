@@ -1,0 +1,29 @@
+name = "njt-poller"
+main = "index.ts"
+compatibility_date = "2026-06-01"
+workers_dev = false
+
+[observability]
+enabled = true
+
+[triggers]
+crons = ["* * * * *"]
+
+[dev]
+port = 8463
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "njt"
+
+# NJT API token, shared with `njt-monitor`
+[[kv_namespaces]]
+binding = "STATE"
+id = "aa3ae835cfb148ac87c6f36c2bf24e90"
+
+# NJT API calls go through the US-placed proxy (`../fetcher`)
+[[services]]
+binding = "FETCH"
+service = "njt-fetch"
+
+# Secrets (`wrangler secret put`): NJT_API_USERNAME, NJT_API_PASSWORD

@@ -1,0 +1,727 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["click", "numpy", "polars", "scipy", "shapely"]
+# ///
+"""Combined bus frequency per street segment and direction, from NJ TRANSIT's static GTFS.
+
+Method ("virtual screenlines"):
+
+1. Pick one service day, and keep its bus trips.
+2. Build one directed line network out of the trips' own shapes: take shapes busiest-first, and add only the stretches that aren't already within `TOLERANCE_M` (and `MAX_TURN_DEG` of heading) of a line in the network. Overlapping routes collapse onto one line; opposite directions stay separate.
+3. Every `STEP_M` along that network, put a gate across the street (`TOLERANCE_M` to each side), and find every shape that crosses it in the same direction.
+4. Runs of gates crossed by the same shapes become one segment, measured at a gate in the middle of the run.
+5. Match each trip's stops to its shape, interpolate the time it crosses the gate, and count crossings by period.
+"""
+import json
+import re
+import sys
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from functools import partial
+from io import BytesIO
+from math import cos, radians
+from pathlib import Path
+from zipfile import ZipFile
+
+import numpy as np
+import polars as pl
+from click import Choice, argument, group, option
+from scipy.spatial import cKDTree
+from shapely import STRtree, contains_xy, linestrings, prepare, shortest_line
+from shapely.geometry import LineString, Point, Polygon, shape
+from shapely.geometry.base import BaseGeometry
+
+err = partial(print, file=sys.stderr)
+
+HERE = Path(__file__).resolve().parent
+DEFAULT_GTFS = HERE.parent / "tmp/gtfs/g2/bus_g2.zip"
+DEFAULT_BOUNDARY = HERE / "hudson.geojson"
+DEFAULT_OUT = HERE / "corridors.geojson"
+
+DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+MAX_HOLIDAY_WEEK = (1, 3)   # Jan 1-3 and Dec 20-31 never count as typical
+MIN_HOLIDAY_WEEK = (12, 20)
+
+# id → (label, start hour, end hour). No gaps from 7am to 10pm: 9-10am and 3-4pm are busier than the rest of midday, so they lift its average.
+PERIODS: dict[str, tuple[str, int, int]] = {
+    "am": ("AM peak", 7, 9),
+    "md": ("Midday", 9, 16),
+    "pm": ("PM peak", 16, 19),
+    "ev": ("Evening", 19, 22),
+}
+
+# Places outside Hudson County whose connections the map keeps: name → (lon, lat, radius in m)
+ANCHORS: dict[str, tuple[float, float, float]] = {
+    "Port Authority Bus Terminal": (-73.9910, 40.7566, 700),
+    "Newark Penn Station": (-74.1644, 40.7345, 600),
+    "Ironbound, between Newark Penn and the Passaic River bridges": (-74.1400, 40.7320, 1500),
+}
+
+LON0, LAT0 = -74.06, 40.74
+M_PER_DEG_LAT = 111_045.0
+M_PER_DEG_LON = 111_320.0 * cos(radians(LAT0))
+
+STEP_M = 10.0          # spacing of gates along the network
+TOLERANCE_M = 12.0     # half-width of a gate, and the distance within which two shapes are "the same street"
+MAX_TURN_DEG = 40.0    # … if their headings are also this close
+MIN_NEW_M = 40.0       # ignore shorter stretches of new line (corner cutting, jitter)
+MIN_RUN_M = 60.0       # absorb shorter runs of gates into their neighbours
+MAX_SEGMENT_M = 800.0  # divide longer runs, so that each is measured close to where it's drawn
+NAMING_SHARE = 0.1     # name a segment after its stops only if this share of its buses use them
+NEAR_STOP_M = 300.0    # a trip "serves" a gate if it has a stop within this distance, along its route
+OPPOSITE_M = 35.0      # look this far across the street for the other direction
+SAME_LINE_M = 5.0      # two directions this close share a centerline, so a street name
+SIMPLIFY_M = 1.5       # tolerance for simplifying output geometry
+OFF_END_M = 60.0       # ignore crossings further than this before a trip's first stop or after its last
+DOMINANT = 2 / 3       # one route "dominates" from this share of a segment's buses
+FREQUENT_MIN = 15.0    # minutes; "adds-up" = combined headway is this good, but no single route's is
+
+SUFFIXES = {"Avenue": "Ave", "Boulevard": "Blvd", "Drive": "Dr", "Parkway": "Pkwy", "Road": "Rd", "Street": "St", "Tpk": "Tpke", "Turnpike": "Tpke"}
+ACRONYMS = {"Hblr": "HBLR", "Jfk": "JFK", "Nj": "NJ", "Njt": "NJT", "Nyc": "NYC", "Path": "PATH", "Ups": "UPS", "Usps": "USPS"}
+STREETS = {
+    "Blvd E": "Boulevard East",
+    "Blvd East": "Boulevard East",
+    "C Columbus Dr": "Christopher Columbus Dr",
+    "D.M.L. King Blvd": "Martin Luther King Blvd",
+    "Kennedy Blvd": "JFK Blvd",
+    "Seaview Dr. Extension": "Seaview Dr Extension",
+}
+
+
+def read_gtfs(path: Path, *names: str) -> dict[str, pl.DataFrame]:
+    """Read GTFS tables with every column as a string."""
+    with ZipFile(path) as z:
+        return {
+            name: pl.read_csv(BytesIO(z.read(f"{name}.txt")), infer_schema=False)
+            for name in names
+        }
+
+
+def services_on(cal: pl.DataFrame, exceptions: pl.DataFrame, day: date) -> set[str]:
+    ds = day.strftime("%Y%m%d")
+    on = set(cal.filter((pl.col(DAYS[day.weekday()]) == "1") & (pl.col("start_date") <= ds) & (pl.col("end_date") >= ds))["service_id"])
+    today = exceptions.filter(pl.col("date") == ds)
+    unknown = set(today["exception_type"]) - {"1", "2"}
+    if unknown:
+        raise ValueError(f"Unknown exception_type(s) on {ds}: {unknown}")
+    on |= set(today.filter(pl.col("exception_type") == "1")["service_id"])
+    on -= set(today.filter(pl.col("exception_type") == "2")["service_id"])
+    return on
+
+
+def bus_trips(gtfs: dict[str, pl.DataFrame]) -> pl.DataFrame:
+    """Trips on bus routes: drops light rail (`route_type` 0) and the Atlantic City Rail casino shuttles (`AC*`, typed as buses)."""
+    routes = gtfs["routes"]
+    unknown = set(routes["route_type"]) - {"0", "3"}
+    if unknown:
+        raise ValueError(f"Unexpected route_type(s): {unknown}")
+    buses = routes.filter((pl.col("route_type") == "3") & ~pl.col("route_long_name").str.contains(r"^A\.C\. ?Rail"))
+    return gtfs["trips"].join(buses.select("route_id"), on="route_id", how="semi")
+
+
+@dataclass
+class Day:
+    day: date
+    trips: int
+    exceptions: bool  # some service is added or removed on this date
+    candidate: bool   # Tue-Thu, no exceptions that Mon-Fri, not around Christmas / New Year
+
+
+def feed_days(gtfs: dict[str, pl.DataFrame]) -> list[Day]:
+    cal, exceptions = gtfs["calendar"], gtfs["calendar_dates"]
+    per_service = dict(bus_trips(gtfs).group_by("service_id").len().iter_rows())
+    parse = lambda s: datetime.strptime(s, "%Y%m%d").date()
+    start, end = parse(cal["start_date"].min()), parse(cal["end_date"].max())
+    excepted = {parse(d) for d in exceptions["date"]}
+    days = []
+    for i in range((end - start).days + 1):
+        day = start + timedelta(i)
+        monday = day - timedelta(day.weekday())
+        week = {monday + timedelta(j) for j in range(5)}
+        md = (day.month, day.day)
+        days.append(Day(
+            day=day,
+            trips=sum(per_service.get(s, 0) for s in services_on(cal, exceptions, day)),
+            exceptions=day in excepted,
+            candidate=day.weekday() in (1, 2, 3) and not week & excepted and MAX_HOLIDAY_WEEK < md < MIN_HOLIDAY_WEEK,
+        ))
+    return days
+
+
+def typical_day(days: list[Day]) -> date:
+    """The candidate with the most common trip count that is furthest from any service exception."""
+    candidates = [d for d in days if d.candidate]
+    if not candidates:
+        raise ValueError("No typical Tue-Thu in this feed; pass -d")
+    mode = Counter(d.trips for d in candidates).most_common(1)[0][0]
+    excepted = [d.day for d in days if d.exceptions]
+    gap = lambda d: min((abs((d.day - e).days) for e in excepted), default=0)
+    return max((d for d in candidates if d.trips == mode), key=gap).day
+
+
+def to_xy(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
+    return np.column_stack([(np.asarray(lon) - LON0) * M_PER_DEG_LON, (np.asarray(lat) - LAT0) * M_PER_DEG_LAT])
+
+
+def to_lonlat(xy: np.ndarray) -> list[list[float]]:
+    return [[round(float(x) / M_PER_DEG_LON + LON0, 6), round(float(y) / M_PER_DEG_LAT + LAT0, 6)] for x, y in xy]
+
+
+@dataclass
+class Path2D:
+    """A polyline in metres, with the distance along it of each vertex."""
+    xy: np.ndarray
+    s: np.ndarray
+
+    @classmethod
+    def of(cls, xy: np.ndarray) -> "Path2D":
+        step = np.hypot(*np.diff(xy, axis=0).T)
+        keep = np.concatenate([[True], step > 0])
+        return cls(xy[keep], np.concatenate([[0.0], np.cumsum(step[step > 0])]))
+
+    def at(self, s: np.ndarray) -> np.ndarray:
+        return np.column_stack([np.interp(s, self.s, self.xy[:, 0]), np.interp(s, self.s, self.xy[:, 1])])
+
+    def heading(self, s: np.ndarray, reach: float = 10.0) -> np.ndarray:
+        """Unit heading at `s`, smoothed over `reach` metres each way."""
+        d = self.at(np.minimum(s + reach, self.s[-1])) - self.at(np.maximum(s - reach, 0))
+        return d / np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-9)[:, None]
+
+
+@dataclass
+class Pattern:
+    """Trips of one route that share a shape and a stop sequence."""
+    route: str
+    shape_id: str
+    stops: list[str]
+    stop_s: np.ndarray          # distance along the shape of each stop
+    trip_ids: list[str]
+    headsigns: list[str]
+    times: np.ndarray           # trips × stops, seconds after midnight
+
+
+@dataclass
+class Network:
+    """Directed lines, as runs of evenly spaced gates."""
+    xy: list[np.ndarray] = field(default_factory=list)
+    heading: list[np.ndarray] = field(default_factory=list)
+
+
+def match_stops(path: Path2D, stop_xy: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Distances along `path` of a trip's stops: the in-order assignment with the least total squared distance. Also returns how far each stop is from its match."""
+    s = np.append(np.arange(0, path.s[-1], STEP_M), path.s[-1])
+    xy = path.at(s)
+    d2 = ((stop_xy[:, None, :] - xy[None, :, :]) ** 2).sum(axis=2)
+    n, m = d2.shape
+    back = np.zeros((n, m), dtype=np.int32)
+    cost = d2[0].copy()
+    cols = np.arange(m)
+    for i in range(1, n):
+        best = np.minimum.accumulate(cost)
+        back[i] = np.maximum.accumulate(np.where(cost == best, cols, 0))
+        cost = best + d2[i]
+    j = int(cost.argmin())
+    idx = np.empty(n, dtype=np.int64)
+    for i in range(n - 1, -1, -1):
+        idx[i] = j
+        j = back[i, j]
+    return s[idx], np.sqrt(d2[np.arange(n), idx])
+
+
+def seconds(col: str) -> pl.Expr:
+    parts = pl.col(col).str.split(":")
+    return sum(parts.list.get(i).cast(pl.Int32) * k for i, k in enumerate((3600, 60, 1)))
+
+
+def load_patterns(
+    gtfs: dict[str, pl.DataFrame],
+    trips: pl.DataFrame,
+    paths: dict[str, Path2D],
+) -> list[Pattern]:
+    stops = gtfs["stops"].with_columns(pl.col("stop_lat", "stop_lon").cast(pl.Float64))
+    xy = dict(zip(stops["stop_id"], to_xy(stops["stop_lon"], stops["stop_lat"])))
+    times = (
+        gtfs["stop_times"]
+        .join(trips.select("trip_id"), on="trip_id", how="semi")
+        .with_columns(seconds("departure_time").alias("t"), pl.col("stop_sequence").cast(pl.Int32))
+        .sort("trip_id", "stop_sequence")
+        .group_by("trip_id", maintain_order=True)
+        .agg("stop_id", "t")
+        .join(trips.select("trip_id", "route_id", "shape_id", "trip_headsign"), on="trip_id", how="left", maintain_order="left")
+    )
+    if times.height != trips.height:
+        raise ValueError(f"{trips.height - times.height} trips have no stop_times")
+    groups: dict[tuple, list] = defaultdict(list)
+    for trip_id, stop_ids, ts, route, shape_id, headsign in times.iter_rows():
+        if any(b < a for a, b in zip(ts, ts[1:])):
+            raise ValueError(f"Trip {trip_id} goes back in time")
+        groups[(route, shape_id, tuple(stop_ids))].append((trip_id, headsign, ts))
+    patterns = []
+    far: list[float] = []
+    matched: dict[tuple, tuple[np.ndarray, np.ndarray]] = {}
+    for (route, shape_id, stop_ids), rows in groups.items():
+        key = (shape_id, stop_ids)
+        if key not in matched:
+            matched[key] = match_stops(paths[shape_id], np.array([xy[s] for s in stop_ids]))
+        stop_s, off = matched[key]
+        far.extend(off)
+        patterns.append(Pattern(
+            route=route,
+            shape_id=shape_id,
+            stops=list(stop_ids),
+            stop_s=stop_s,
+            trip_ids=[r[0] for r in rows],
+            headsigns=[r[1] for r in rows],
+            times=np.array([r[2] for r in rows], dtype=float),
+        ))
+    off = np.array(far)
+    err(f"{len(patterns)} stop patterns; stop-to-shape distance: median {np.median(off):.0f}m, p99 {np.percentile(off, 99):.0f}m, {(off > 60).sum()} of {len(off)} over 60m")
+    return patterns
+
+
+def build_network(paths: dict[str, Path2D], weight: dict[str, int], region: BaseGeometry) -> Network:
+    net = Network()
+    prepare(region)
+    tree = None
+    all_xy = np.empty((0, 2))
+    all_h = np.empty((0, 2))
+    min_cos = cos(radians(MAX_TURN_DEG))
+    for shape_id in sorted(paths, key=lambda k: (-weight[k], k)):
+        path = paths[shape_id]
+        s = np.arange(0, path.s[-1] + STEP_M / 2, STEP_M)
+        xy, h = path.at(s), path.heading(s)
+        new = contains_xy(region, xy[:, 0], xy[:, 1])
+        if not new.any():
+            continue
+        if tree is not None:
+            for i, near in enumerate(tree.query_ball_point(xy, TOLERANCE_M)):
+                if new[i] and near and (all_h[near] @ h[i]).max() >= min_cos:
+                    new[i] = False
+        edges = np.flatnonzero(np.diff(np.concatenate([[0], new.astype(int), [0]])))
+        added = False
+        for a, b in zip(edges[::2], edges[1::2]):
+            if (b - a) * STEP_M < MIN_NEW_M:
+                continue
+            # Overlap the existing network by one gate at each end, so that lines join up
+            a, b = max(a - 1, 0), min(b + 1, len(s))
+            net.xy.append(xy[a:b])
+            net.heading.append(h[a:b])
+            added = True
+        if added:
+            all_xy, all_h = np.concatenate(net.xy), np.concatenate(net.heading)
+            tree = cKDTree(all_xy)
+    return net
+
+
+Crossings = dict[str, float]  # shape_id → distance along it at which it first crosses a gate
+
+
+def cross_gates(net: Network, paths: dict[str, Path2D]) -> list[list[Crossings]]:
+    """For each gate of each line, every shape that crosses it in its direction. A shape that loops back through a gate counts once."""
+    xy, h = np.concatenate(net.xy), np.concatenate(net.heading)
+    normal = np.column_stack([-h[:, 1], h[:, 0]]) * TOLERANCE_M
+    gates = linestrings(np.stack([xy - normal, xy + normal], axis=1))
+    tree = STRtree(gates)
+    min_cos = cos(radians(MAX_TURN_DEG))
+    found: list[Crossings] = [{} for _ in gates]
+    for shape_id, path in paths.items():
+        a, b = path.xy[:-1], path.xy[1:]
+        edge, gate = tree.query(linestrings(np.stack([a, b], axis=1)), predicate="intersects")
+        if not len(edge):
+            continue
+        d = b[edge] - a[edge]
+        along = (d * h[gate]).sum(axis=1)
+        offset = ((xy[gate] - a[edge]) * h[gate]).sum(axis=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            frac = np.clip(np.where(along != 0, offset / along, 0.5), 0, 1)
+        s = path.s[edge] + frac * (path.s[edge + 1] - path.s[edge])
+        ok = (path.heading(s) * h[gate]).sum(axis=1) >= min_cos
+        for g, at in sorted(zip(gate[ok].tolist(), s[ok].tolist())):
+            found[g].setdefault(shape_id, at)
+    out, i = [], 0
+    for line in net.xy:
+        out.append(found[i:i + len(line)])
+        i += len(line)
+    return out
+
+
+def split_runs(crossings: list[Crossings]) -> list[tuple[int, int, int]]:
+    """Split a line's gates into `(start, end, gate to measure at)` runs crossed by the same shapes, absorbing short runs and dividing long ones."""
+    keys = [frozenset(c) for c in crossings]
+    runs: list[tuple[int, int]] = []
+    for i, key in enumerate(keys):
+        if runs and keys[runs[-1][0]] == key:
+            runs[-1] = runs[-1][0], i + 1
+        else:
+            runs.append((i, i + 1))
+    solid = [r for r in runs if (r[1] - r[0]) * STEP_M >= MIN_RUN_M] or [max(runs, key=lambda r: r[1] - r[0])]
+    merged: list[tuple[int, int, frozenset]] = []
+    for a, b in solid:
+        if merged and merged[-1][2] == keys[a]:
+            merged[-1] = merged[-1][0], b, keys[a]
+        else:
+            merged.append((a, b, keys[a]))
+    # Neighbouring runs meet halfway across whatever was absorbed between them
+    cuts = [0, *((x[1] + y[0]) // 2 for x, y in zip(merged, merged[1:])), len(keys)]
+    out = []
+    for a, b, (_, _, key) in zip(cuts, cuts[1:], merged):
+        same = np.array([i for i in range(a, b) if keys[i] == key])
+        pieces = max(1, round((b - a) * STEP_M / MAX_SEGMENT_M))
+        ends = [a + (b - a) * i // pieces for i in range(pieces + 1)]
+        out.extend((x, y, int(same[np.abs(same - (x + y) / 2).argmin()])) for x, y in zip(ends, ends[1:]))
+    return out
+
+
+def tidy(name: str) -> str:
+    """`"JFK BLVD VIA 32ND ST"` → `"JFK Blvd via 32nd St"`."""
+    words = [ACRONYMS.get(w, w) for w in re.sub(r"\s+", " ", name).strip().title().split(" ")]
+    out = " ".join(words).replace("'S", "'s").replace(" Via ", " via ")
+    return re.sub(r"\b(\d+)(St|Nd|Rd|Th)\b", lambda m: m[1] + m[2].lower(), out)
+
+
+def street_of(stop_name: str) -> tuple[str, str | None]:
+    """`"BERGENLINE AVE AT 32ND ST"` → `("Bergenline Ave", "32nd St")`."""
+    name = re.sub(r"\s+", " ", stop_name.upper().replace("#", "").replace("J.F. KENNEDY", "JFK"))
+    streets = []
+    for part in name.split(" AT ", maxsplit=1):
+        part = re.split(r" \d+' ?[NSEW] OF | ?\(| ?- | LANE \d| BTW | OPPOSITE | ACROSS FROM | (?:NORTH|SOUTH|EAST|WEST) OF ", part.strip(), maxsplit=1)[0]
+        street = re.sub(r"(?<= )\w+$", lambda m: SUFFIXES.get(m[0], m[0]), tidy(part).rstrip("."))
+        streets.append(STREETS.get(street, street))
+    return streets[0], streets[1] if len(streets) > 1 else None
+
+
+def even_headway(buses_per_hour: float) -> float | None:
+    return round(60 / buses_per_hour, 1) if buses_per_hour else None
+
+
+def scheduled_headway(times: np.ndarray, start: float, end: float) -> float | None:
+    """Twice the average wait of someone arriving at a random moment in `[start, end)`, in minutes. Equals the plain headway if buses are evenly spaced, and is longer if they bunch. `times` must be sorted and include the first bus after `end`."""
+    nxt = times[times >= start]
+    if not len(nxt) or nxt[-1] < end:
+        return None
+    total, at = 0.0, start
+    for t in nxt:
+        until = min(t, end)
+        # Waits fall linearly from (t - at) to (t - until)
+        total += ((t - at) ** 2 - (t - until) ** 2) / 2
+        at = until
+        if t >= end:
+            break
+    return round(2 * total / (end - start) / 60, 1)
+
+
+def mix_of(per_route: Counter, hours: float) -> str | None:
+    """How a segment's buses divide among routes."""
+    total = sum(per_route.values())
+    if not total:
+        return None
+    top = max(per_route.values())
+    if len(per_route) == 1:
+        return "one"
+    if 60 * hours / total <= FREQUENT_MIN < 60 * hours / top:
+        return "adds-up"
+    return "dominant" if top / total >= DOMINANT else "shared"
+
+
+def name_directions(features: list[dict]) -> None:
+    """Label each segment's direction as `dir`. A street counts as north-south or east-west over its whole length, so that its labels don't flip where it bends."""
+    ends = [np.diff(to_xy(*np.array(f["geometry"]["coordinates"])[[0, -1]].T), axis=0)[0] for f in features]
+    spans: dict[str, np.ndarray] = defaultdict(lambda: np.zeros(2))
+    for f, d in zip(features, ends):
+        spans[f["properties"]["street"]] += np.abs(d)
+    for f, d in zip(features, ends):
+        street = f["properties"]["street"]
+        axis = int((spans[street] if street else np.abs(d)).argmax())
+        if abs(d[axis]) < 0.3 * np.hypot(*d):
+            axis = 1 - axis
+        f["properties"]["dir"] = (("Westbound", "Eastbound"), ("Southbound", "Northbound"))[axis][int(d[axis] > 0)]
+
+
+def measure(
+    crossings: Crossings,
+    by_shape: dict[str, list[Pattern]],
+) -> pl.DataFrame:
+    """One row per bus crossing a gate: route, trip, headsign, time, and whether it stops nearby."""
+    rows = []
+    for shape_id, s in crossings.items():
+        for p in by_shape[shape_id]:
+            if not p.stop_s[0] - OFF_END_M <= s <= p.stop_s[-1] + OFF_END_M:
+                continue
+            i = int(np.clip(np.searchsorted(p.stop_s, s), 1, len(p.stops) - 1))
+            a, b = p.stop_s[i - 1], p.stop_s[i]
+            w = float(np.clip((s - a) / (b - a), 0, 1)) if b > a else 0.0
+            t = p.times[:, i - 1] * (1 - w) + p.times[:, i] * w
+            serves = bool(np.abs(p.stop_s - s).min() <= NEAR_STOP_M)
+            rows.extend((p.route, trip, sign, float(at), serves) for trip, sign, at in zip(p.trip_ids, p.headsigns, t))
+    return pl.DataFrame(rows, schema={"route": pl.Utf8, "trip": pl.Utf8, "headsign": pl.Utf8, "t": pl.Float64, "serves": pl.Boolean}, orient="row")
+
+
+def route_key(route: str) -> tuple[int, str]:
+    digits = re.sub(r"\D", "", route)
+    return int(digits) if digits else 10**6, route
+
+
+def summarize(buses: pl.DataFrame) -> dict:
+    """Per-period figures for the buses crossing one gate, for all of them (`""`) and only those that stop nearby (`"_s"`)."""
+    props: dict = {}
+    routes: dict[str, dict] = {}
+    for sign, route, n in buses.group_by("headsign", "route").len().sort("len", "headsign", descending=[True, False]).select("headsign", "route", "len").iter_rows():
+        routes.setdefault(route, {"route": route, "to": tidy(re.sub(rf"^{route}[A-Z]* ", "", sign)), "stops": False})
+    for route in buses.filter("serves")["route"].unique():
+        routes[route]["stops"] = True
+    for pid, (_, h0, h1) in PERIODS.items():
+        hours = h1 - h0
+        for suffix, df in (("", buses), ("_s", buses.filter("serves"))):
+            inside = df.filter(pl.col("t").is_between(h0 * 3600, h1 * 3600, closed="left"))
+            per_route = Counter(dict(inside.group_by("route").len().iter_rows()))
+            n = inside.height
+            props |= {
+                f"{pid}_n{suffix}": n,
+                f"{pid}_bph{suffix}": round(n / hours, 1),
+                f"{pid}_hw{suffix}": even_headway(n / hours),
+                f"{pid}_shw{suffix}": scheduled_headway(np.sort(df["t"].to_numpy()), h0 * 3600, h1 * 3600) if n else None,
+                f"{pid}_mix{suffix}": mix_of(per_route, hours),
+                f"{pid}_top{suffix}": max(per_route, key=lambda r: (per_route[r], r)) if n else None,
+                f"{pid}_share{suffix}": round(max(per_route.values()) / n, 2) if n else None,
+            }
+            for route, count in per_route.items():
+                routes[route][f"{pid}{suffix}"] = count
+    props["day_n"] = buses.height
+    props["routes"] = sorted(routes.values(), key=lambda r: route_key(r["route"]))
+    return props
+
+
+def name_segment(
+    crossings: Crossings,
+    before: float,
+    after: float,
+    by_shape: dict[str, list[Pattern]],
+    stop_names: dict[str, str],
+) -> dict[str, str | None]:
+    """Name a segment after the streets of the stops on it, or else of the stops on either side of it, if those agree. `near` is the closest stop its buses use, whichever street that's on."""
+    total = sum(len(p.trip_ids) for shape_id in crossings for p in by_shape[shape_id])
+    on: Counter = Counter()
+    near: Counter = Counter()
+    around: Counter = Counter()
+    cross: dict[str, list[tuple[float, str]]] = defaultdict(list)
+    for shape_id, s in crossings.items():
+        for p in by_shape[shape_id]:
+            n = len(p.trip_ids)
+            inside = np.flatnonzero((p.stop_s >= s - before) & (p.stop_s <= s + after))
+            for i in inside:
+                street, at = street_of(stop_names[p.stops[i]])
+                on[street] += n
+                if at:
+                    cross[street].append((float(p.stop_s[i] - s), at))
+            i = int(np.abs(p.stop_s - s).argmin())
+            if abs(p.stop_s[i] - s) <= NEAR_STOP_M:
+                near[stop_names[p.stops[i]]] += n
+            i = int(np.searchsorted(p.stop_s, s))
+            if not len(inside) and 0 < i < len(p.stops) and p.stop_s[i] - p.stop_s[i - 1] <= 2 * NEAR_STOP_M:
+                sides = {street_of(stop_names[p.stops[j]])[0] for j in (i - 1, i)}
+                if len(sides) == 1:
+                    around[sides.pop()] += n
+    winner = lambda c: max(c, key=lambda k: (c[k], k)) if sum(c.values()) >= NAMING_SHARE * total else None
+    closest = winner(near)
+    names = {"street": winner(around), "from": None, "to": None, "near": None}
+    if winner(on):
+        names["street"] = winner(on)
+        ends = sorted(cross[names["street"]])
+        if ends:
+            names |= {"from": ends[0][1], "to": ends[-1][1]}
+    if closest:
+        street, at = street_of(closest)
+        names["near"] = f"{street} at {at}" if at else street
+    return names
+
+
+def link_opposites(features: list[dict]) -> None:
+    """Point each segment at the one running the other way on the same street, as `opp`. A segment with no street name takes its opposite's, if they share a centerline."""
+    xy = to_xy(*np.array([f["properties"]["gate"] for f in features]).T)
+    lines = [LineString(to_xy(*np.array(f["geometry"]["coordinates"]).T)) for f in features]
+    tree = STRtree(lines)
+    inherited: dict[int, str | None] = {}
+    for f, at in zip(features, xy):
+        bearing = f["properties"]["bearing"]
+        found = []
+        for i in tree.query(Point(at), predicate="dwithin", distance=OPPOSITE_M):
+            line = lines[i]
+            s = line.project(Point(at))
+            a, b = line.interpolate(max(s - 10, 0)), line.interpolate(min(s + 10, line.length))
+            other = np.degrees(np.arctan2(b.x - a.x, b.y - a.y))
+            if abs((other - bearing) % 360 - 180) <= MAX_TURN_DEG:
+                found.append((line.distance(Point(at)), int(i)))
+        away, f["properties"]["opp"] = min(found) if found else (None, None)
+        if found and away <= SAME_LINE_M and not f["properties"]["street"]:
+            inherited[f["id"]] = features[f["properties"]["opp"]]["properties"]["street"]
+    for i, street in inherited.items():
+        features[i]["properties"]["street"] = street
+
+
+def load_boundary(path: Path) -> Polygon:
+    features = json.loads(path.read_text())["features"]
+    if len(features) != 1:
+        raise ValueError(f"Expected one county in {path}, found {len(features)}")
+    geom = shape(features[0]["geometry"])
+    return Polygon(to_xy(*np.array(geom.exterior.coords).T))
+
+
+@group()
+def cli() -> None:
+    """Combined bus frequency on Hudson County streets, from NJ TRANSIT's static GTFS."""
+
+
+@cli.command()
+@option('-g', '--gtfs', "gtfs_path", default=DEFAULT_GTFS, type=Path, help="Static GTFS zip")
+def days(gtfs_path: Path) -> None:
+    """List the feed's service days, with bus trip counts, and which one counts as typical."""
+    gtfs = read_gtfs(gtfs_path, "routes", "trips", "calendar", "calendar_dates")
+    listed = feed_days(gtfs)
+    pick = typical_day(listed)
+    for d in listed:
+        note = "typical" if d.day == pick else "candidate" if d.candidate else "exceptions" if d.exceptions else ""
+        print(f"{d.day}\t{d.day:%a}\t{d.trips}\t{note}".rstrip())
+
+
+@cli.command()
+@option('-b', '--boundary', default=DEFAULT_BOUNDARY, type=Path, help="GeoJSON with the county polygon")
+@option('-d', '--date', "day", type=date.fromisoformat, help="Service day (YYYY-MM-DD); default: a typical Tue-Thu")
+@option('-g', '--gtfs', "gtfs_path", default=DEFAULT_GTFS, type=Path, help="Static GTFS zip")
+@option('-m', '--margin', default=800.0, help="How far past the county line to keep, in metres")
+@option('-o', '--out', default=DEFAULT_OUT, type=Path, help="GeoJSON to write")
+def build(
+    boundary: Path,
+    day: date | None,
+    gtfs_path: Path,
+    margin: float,
+    out: Path,
+) -> None:
+    """Compute combined frequency per street segment and direction, and write it as GeoJSON."""
+    gtfs = read_gtfs(gtfs_path, "routes", "trips", "calendar", "calendar_dates", "feed_info", "stops", "stop_times", "shapes")
+    listed = {d.day: d for d in feed_days(gtfs)}
+    day = day or typical_day(list(listed.values()))
+    if day not in listed or not listed[day].trips:
+        raise ValueError(f"No service on {day} in this feed")
+    err(f"Service day: {day:%a %Y-%m-%d}, {listed[day].trips} bus trips statewide")
+
+    county = load_boundary(boundary)
+    region = county.buffer(margin)
+    for lon, lat, radius in ANCHORS.values():
+        anchor = Point(*to_xy([lon], [lat])[0])
+        region = region.union(anchor.buffer(radius)).union(shortest_line(anchor, county).buffer(margin))
+    prepare(county)
+    prepare(region)
+
+    trips = bus_trips(gtfs).filter(pl.col("service_id").is_in(list(services_on(gtfs["calendar"], gtfs["calendar_dates"], day))))
+    if trips["shape_id"].null_count():
+        raise ValueError("Some bus trips have no shape")
+    pts = (
+        gtfs["shapes"]
+        .join(trips.select("shape_id").unique(), on="shape_id", how="semi")
+        .with_columns(pl.col("shape_pt_lat", "shape_pt_lon").cast(pl.Float64), pl.col("shape_pt_sequence").cast(pl.Int32))
+        .sort("shape_id", "shape_pt_sequence")
+    )
+    paths: dict[str, Path2D] = {}  # every shape near the map: all of their buses are counted …
+    enter: set[str] = set()        # … but only the shapes that enter the county add lines to it
+    for (shape_id,), g in pts.group_by("shape_id", maintain_order=True):
+        path = Path2D.of(to_xy(g["shape_pt_lon"].to_numpy(), g["shape_pt_lat"].to_numpy()))
+        dense = path.at(np.arange(0, path.s[-1], STEP_M))
+        if contains_xy(region, dense[:, 0], dense[:, 1]).any():
+            paths[shape_id] = path
+        if contains_xy(county, dense[:, 0], dense[:, 1]).any():
+            enter.add(shape_id)
+    near = trips.filter(pl.col("shape_id").is_in(list(paths)))
+    hudson = near.filter(pl.col("shape_id").is_in(list(enter)))
+    err(f"{hudson.height} trips on {hudson['route_id'].n_unique()} routes enter the county, on {len(enter)} shapes")
+
+    weight = dict(hudson.group_by("shape_id").len().iter_rows())
+    net = build_network({k: paths[k] for k in enter}, weight, region)
+    err(f"Network: {len(net.xy)} lines, {sum(len(x) for x in net.xy) * STEP_M / 1000:.0f} km (one way)")
+    crossings = cross_gates(net, paths)
+    by_shape: dict[str, list[Pattern]] = defaultdict(list)
+    for p in load_patterns(gtfs, near, paths):
+        by_shape[p.shape_id].append(p)
+
+    stop_names = dict(gtfs["stops"].select("stop_id", "stop_name").iter_rows())
+    features = []
+    unused = 0
+    for xy, heading, line in zip(net.xy, net.heading, crossings):
+        for a, b, g in split_runs(line):
+            buses = measure(line[g], by_shape)
+            if not buses.height:
+                unused += 1
+                continue
+            part = xy[a:min(b + 1, len(xy))]
+            features.append({
+                "type": "Feature",
+                "id": len(features),
+                "geometry": {"type": "LineString", "coordinates": to_lonlat(np.array(LineString(part).simplify(SIMPLIFY_M).coords))},
+                "properties": {
+                    **name_segment(line[g], (g - a) * STEP_M, (b - g) * STEP_M, by_shape, stop_names),
+                    "dir": None,
+                    "gate": to_lonlat(xy[g:g + 1])[0],
+                    "bearing": round(float(np.degrees(np.arctan2(heading[g][0], heading[g][1])) % 360)),
+                    "length_m": round((len(part) - 1) * STEP_M),
+                    "in_county": bool(contains_xy(county, *xy[g])),
+                    **summarize(buses),
+                },
+            })
+    if unused:
+        err(f"Dropped {unused} segments that no trip uses between its first and last stops")
+    link_opposites(features)
+    name_directions(features)
+
+    info = gtfs["feed_info"].row(0, named=True)
+    collection = {
+        "type": "FeatureCollection",
+        "metadata": {
+            "source": "NJ TRANSIT static GTFS (bus, G2)",
+            "feed_version": info["feed_version"],
+            "feed_start": f"{min(listed)}",
+            "feed_end": f"{max(listed)}",
+            "service_day": f"{day}",
+            "service_day_label": f"{day:%A, %B} {day.day}, {day.year}",
+            "bus_trips_statewide": listed[day].trips,
+            "bus_trips_in_county": hudson.height,
+            "routes_in_county": hudson["route_id"].n_unique(),
+            "periods": {k: {"label": label, "start": h0, "end": h1} for k, (label, h0, h1) in PERIODS.items()},
+            "near_stop_m": NEAR_STOP_M,
+            "tolerance_m": TOLERANCE_M,
+            "dominant_share": round(DOMINANT, 2),
+            "frequent_min": FREQUENT_MIN,
+        },
+        "features": features,
+    }
+    out.write_text(json.dumps(collection, separators=(",", ":")) + "\n")
+    err(f"Wrote {len(features)} segments ({out.stat().st_size / 1e6:.1f} MB) to {out}")
+
+
+@cli.command()
+@option('-c', '--combined', is_flag=True, help="Rank by all buses, including those that don't stop nearby")
+@option('-n', '--num', default=10, help="Streets to list")
+@option('-p', '--period', type=Choice(list(PERIODS)), default="am", help="Period to rank by")
+@argument("geojson", default=DEFAULT_OUT, type=Path)
+def top(
+    combined: bool,
+    num: int,
+    period: str,
+    geojson: Path,
+) -> None:
+    """List the busiest segment of each street and direction in the county."""
+    suffix = "" if combined else "_s"
+    best: dict[tuple, dict] = {}
+    for f in json.loads(geojson.read_text())["features"]:
+        p = f["properties"]
+        key = p["street"] or "(no stops)", p["dir"]
+        if p["in_county"] and p[f"{period}_n{suffix}"] > best.get(key, {}).get(f"{period}_n{suffix}", 0):
+            best[key] = {**p, "id": f["id"]}
+    print("id\tstreet\tdirection\tfrom\tto\tbuses/h\tstopping/h\teven headway\tscheduled headway\tmix\troutes")
+    for p in sorted(best.values(), key=lambda p: -p[f"{period}_n{suffix}"])[:num]:
+        routes = ", ".join(f"{r['route']} ({r[period + suffix]})" for r in sorted(p["routes"], key=lambda r: -r.get(period + suffix, 0)) if r.get(period + suffix))
+        print(*(p[k] if p[k] is not None else "-" for k in ("id", "street", "dir", "from", "to", f"{period}_bph", f"{period}_bph_s", f"{period}_hw{suffix}", f"{period}_shw{suffix}", f"{period}_mix{suffix}")), routes, sep="\t")
+
+
+if __name__ == "__main__":
+    cli()

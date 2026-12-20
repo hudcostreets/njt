@@ -1,0 +1,213 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { MapboxOverlay } from '@deck.gl/mapbox'
+import { TripsLayer } from '@deck.gl/geo-layers'
+import { ScatterplotLayer } from '@deck.gl/layers'
+import type { PickingInfo } from '@deck.gl/core'
+import type { Map as MaplibreMap } from 'maplibre-gl'
+import type { LLZ } from 'use-prms'
+import { createMap } from '../lib/basemap'
+import { focusToZoom } from '../lib/focusToZoom'
+import { PALETTES, type Mode, type Palette } from '../lib/palette'
+import { headsAt, PARKED, SPEEDS, type Heads, type Hour } from '../lib/replay'
+
+const { max, min, round } = Math
+
+type Rgb = [number, number, number]
+const rgb = (hex: string): Rgb => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) as Rgb
+
+/** `24:10:00` → `12:10 AM` */
+function tripStart(hms: string): string {
+  const [h, m] = hms.split(':').map(Number)
+  return `${h % 12 || 12}:${`${m}`.padStart(2, '0')} ${h % 24 < 12 ? 'AM' : 'PM'}`
+}
+
+/** Where one bus is, if it's on the road at `t` */
+function find(hour: Hour, t: number, vehicle: string) {
+  const at = headsAt(hour, t)
+  const i = at.tracks.subarray(0, at.count).findIndex(track => hour.vehicles[track] === vehicle)
+  if (i < 0) return null
+  return { track: at.tracks[i], point: at.points[i], position: [at.positions[2 * i], at.positions[2 * i + 1]] as [number, number] }
+}
+
+/** The moment `t` (epoch seconds) of `hour`: each bus as a dot, trailing where it's been */
+export function ReplayMap({ hour, t, trail, route, onRoute, llz, onMove, mode, palette, movie, onFrame }: {
+  /** Null while loading */
+  hour: Hour | null
+  t: number
+  /** Seconds */
+  trail: number
+  /** Show only this one */
+  route: string | null
+  onRoute: (route: string | null) => void
+  llz: LLZ
+  onMove: (llz: LLZ) => void
+  mode: Mode
+  palette: Palette
+  /** No controls, and the canvas is kept for screenshots */
+  movie: boolean
+  onFrame?: (map: MaplibreMap) => void
+}) {
+  const container = useRef<HTMLDivElement>(null)
+  const card = useRef<HTMLElement>(null)
+  const map = useRef<MaplibreMap | null>(null)
+  const overlay = useRef<MapboxOverlay | null>(null)
+  const setMode = useRef<ReturnType<typeof createMap>['setMode'] | null>(null)
+  const heads = useRef<Heads>(undefined)
+  const [focused, setFocused] = useState(false)
+  // By vehicle, as track numbers change each hour
+  const [picked, setPicked] = useState<{ vehicle: string, pinned: boolean } | null>(null)
+
+  const latest = useRef({ llz, mode, onMove, onFrame })
+  useEffect(() => { latest.current = { llz, mode, onMove, onFrame } })
+
+  useEffect(() => {
+    const created = createMap({
+      container: container.current!,
+      llz: latest.current.llz,
+      mode: latest.current.mode,
+      minZoom: 7,
+      interactive: !movie,
+      // Quiet the streets a little, so that the buses stand out
+      onStyle: (map, firstLabel) => map.addLayer({ id: 'quiet', type: 'background', paint: { 'background-color': PALETTES[latest.current.mode].fade, 'background-opacity': .3 } }, firstLabel),
+      onMove: llz => latest.current.onMove(llz),
+    })
+    map.current = created.map
+    setMode.current = created.setMode
+    const deck = new MapboxOverlay({ interleaved: false, layers: [], pickingRadius: 8, onAfterRender: () => latest.current.onFrame?.(created.map) })
+    created.map.addControl(deck)
+    overlay.current = deck
+    const stopFocus = movie ? () => {} : focusToZoom(created.map, container.current!.parentElement!, setFocused)
+    return () => {
+      stopFocus()
+      setFocused(false)
+      overlay.current = null
+      map.current = null
+      created.map.remove()
+    }
+  }, [movie])
+
+  useEffect(() => { setMode.current?.(mode) }, [mode])
+
+  const colors = useMemo(() => palette.speeds.map(rgb), [palette])
+  const paths = useMemo(() => {
+    if (!hour) return null
+    const { offsets, positions, times, routes, bins } = hour
+    const color = new Uint8Array(4 * times.length)
+    for (let i = 0; i < routes.length; i++) {
+      const alpha = route === null || routes[i] === route ? 255 : 0
+      for (let k = offsets[i]; k < offsets[i + 1]; k++) color.set([...colors[bins[k]], alpha], 4 * k)
+    }
+    return {
+      length: routes.length,
+      startIndices: offsets,
+      attributes: { getPath: { value: positions, size: 2 }, getTimestamps: { value: times, size: 1 }, getColor: { value: color, size: 4, normalized: true } },
+    }
+  }, [hour, route, colors])
+
+  const onHover = useCallback((info: PickingInfo) => {
+    const vehicle = info.index >= 0 && hour && heads.current ? hour.vehicles[heads.current.tracks[info.index]] : null
+    setPicked(p => p?.pinned ? p : vehicle === null ? null : { vehicle, pinned: false })
+  }, [hour])
+  const onClick = useCallback((info: PickingInfo) => {
+    const vehicle = info.index >= 0 && hour && heads.current ? hour.vehicles[heads.current.tracks[info.index]] : null
+    setPicked(vehicle === null ? null : { vehicle, pinned: true })
+  }, [hour])
+
+  useEffect(() => {
+    if (!overlay.current) return
+    if (!hour || !paths) {
+      overlay.current.setProps({ layers: [] })
+      return
+    }
+    const at = heads.current = headsAt(hour, t, heads.current)
+    if (route !== null) {
+      let n = 0
+      for (let i = 0; i < at.count; i++) {
+        if (hour.routes[at.tracks[i]] !== route) continue
+        at.tracks[n] = at.tracks[i]
+        at.points[n] = at.points[i]
+        at.positions.copyWithin(2 * n++, 2 * i, 2 * i + 2)
+      }
+      at.count = n
+    }
+    const color = new Uint8Array(4 * at.count)
+    for (let i = 0; i < at.count; i++) {
+      const bin = hour.bins[at.points[i]]
+      color.set([...colors[bin], bin === PARKED ? 130 : 255], 4 * i)
+    }
+    const zoomed = (map.current?.getZoom() ?? 11) - 10
+    overlay.current.setProps({
+      onHover, onClick,
+      layers: [
+        new TripsLayer({
+          id: 'trails',
+          data: paths as never,
+          _pathType: 'open',
+          positionFormat: 'XY',
+          currentTime: t - hour.from,
+          trailLength: trail,
+          fadeTrail: true,
+          widthUnits: 'pixels',
+          getWidth: max(2, min(7, 2.4 + zoomed * .8)),
+          capRounded: true,
+          jointRounded: true,
+        }),
+        new ScatterplotLayer({
+          id: 'buses',
+          data: { length: at.count, attributes: { getPosition: { value: at.positions.slice(0, 2 * at.count), size: 2 }, getFillColor: { value: color, size: 4, normalized: true } } } as never,
+          positionFormat: 'XY',
+          radiusUnits: 'pixels',
+          getRadius: max(2.5, min(9, 3.4 + zoomed)),
+          stroked: true,
+          lineWidthUnits: 'pixels',
+          getLineWidth: zoomed > 1 ? 1 : .5,
+          getLineColor: rgb(palette.surface),
+          updateTriggers: { getLineColor: [palette] },
+          pickable: !movie,
+        }),
+      ],
+    })
+  }, [hour, paths, t, trail, route, colors, palette, llz, movie, onHover, onClick])
+
+  // The picked bus's card rides along with it
+  const found = hour && picked && find(hour, t, picked.vehicle)
+  useEffect(() => {
+    const box = card.current
+    if (!box || !found || !map.current) return
+    const { x, y } = map.current.project(found.position)
+    const { clientWidth, clientHeight } = container.current!
+    box.hidden = x < 0 || y < 0 || x > clientWidth || y > clientHeight
+    box.style.left = `${x + 16 + box.offsetWidth > clientWidth - 8 ? x - 16 - box.offsetWidth : x + 16}px`
+    box.style.top = `${max(8, min(y - 24, clientHeight - box.offsetHeight - 8))}px`
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPicked(null) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const bin = found && hour ? hour.bins[found.point] : PARKED
+  return <>
+    <div className={focused ? 'bus-map focused' : 'bus-map'}>
+      <div ref={container} className="canvas" role="application" aria-label="Map of moving buses" />
+      {found && hour && picked && (
+        <aside ref={card} className={`segment-card bus-card${picked.pinned ? ' pinned' : ''}`}>
+          <header>
+            <h3>Route {hour.routes[found.track]}</h3>
+            {picked.pinned && <button type="button" className="close" aria-label="Close" onClick={() => setPicked(null)}>×</button>}
+          </header>
+          <div className="big">
+            <i style={{ background: palette.speeds[bin] }} />
+            <b>{bin === PARKED ? 'Waiting' : bin < SPEEDS.length && `${round(hour.speeds[found.point])} mph`}</b>
+          </div>
+          <p>Bus {picked.vehicle}, on the {tripStart(hour.starts[found.track])} trip</p>
+          {picked.pinned && (
+            <button type="button" className="more" onClick={() => onRoute(route === null ? hour.routes[found.track] : null)}>
+              {route === null ? `Show only route ${hour.routes[found.track]}` : 'Show all routes'}
+            </button>
+          )}
+        </aside>
+      )}
+    </div>
+  </>
+}

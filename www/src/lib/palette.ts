@@ -1,0 +1,54 @@
+/** Map and chart colors per theme. DOM-free: the Worker's cards use them too. */
+export type Mode = 'light' | 'dark'
+
+export interface Palette {
+  /** Page background behind charts and cards */
+  surface: string
+  /** `BUCKETS`, most frequent first: strongest against the background */
+  ramp: readonly [string, string, string, string, string]
+  /** `MIXES`, then rare */
+  mix: readonly [string, string, string]
+  rare: string
+  /** `vehicles`, `trips`, `alerts` */
+  feeds: { vehicles: string, trips: string, alerts: string }
+  /** Ridership circles */
+  riders: string
+  /** `SPEEDS` (`replay.ts`), slowest first, then parked */
+  speeds: readonly [string, string, string, string, string]
+  hover: string
+  /** Over everything outside the county */
+  fade: string
+  /** Railroads, PATH, subway and light rail */
+  rail: string
+  /** The county line */
+  border: string
+}
+
+export const PALETTES: Record<Mode, Palette> = {
+  light: {
+    surface: '#ffffff',
+    ramp: ['#4f0a3d', '#8a1560', '#bf2f7b', '#d95f99', '#e38cb3'],
+    mix: ['#257de0', '#00b894', '#f47230'],
+    rare: '#a9a9a6',
+    feeds: { vehicles: '#257de0', trips: '#00b894', alerts: '#f47230' },
+    riders: '#1f6fd1',
+    speeds: ['#c22f12', '#d98a1f', '#4f9ad6', '#1b55b3', '#8d8f99'],
+    hover: '#ffc400',
+    fade: '#f2f3f0',
+    rail: '#5d8f8b',
+    border: '#8a8c93',
+  },
+  dark: {
+    surface: '#1a1a2e',
+    ramp: ['#ffe1f0', '#ff9fd0', '#f468ae', '#cf4f95', '#a8477f'],
+    mix: ['#3987e5', '#0fa588', '#e06a2c'],
+    rare: '#6f7285',
+    feeds: { vehicles: '#3987e5', trips: '#0fa588', alerts: '#e06a2c' },
+    riders: '#5cb6ff',
+    speeds: ['#ff6b4a', '#ffc266', '#86c5ff', '#3d8bff', '#9a9fb8'],
+    hover: '#ffc400',
+    fade: '#1a1a2e',
+    rail: '#6fb5ae',
+    border: '#8d93b5',
+  },
+}

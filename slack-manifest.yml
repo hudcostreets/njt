@@ -1,0 +1,25 @@
+# thrds-slack-app: A0CU5CKKQLE T028KKV6V4N
+# Slack app for this project's notifications (#njtransit-data in the HCCS workspace): the
+# `njt-monitor` Worker's alerts about the NJ TRANSIT feed archive (`workers/monitor`). The header
+# line above ties this file to the live app: edit it, then `slck app diff` / `slck app apply`
+# (from thrds). A scope change also needs a reinstall. The bot token lives in `$SLACK_BOT_TOKEN`
+# (`.envrc`, and the `njt-monitor` Worker secret). Manifests can't set the app icon: upload
+# `slack/icon.png` (rendered from `icon.svg`) under "Basic Information" → "Display Information".
+display_information:
+  name: NJT Data
+  description: NJ TRANSIT feed archive health alerts
+  background_color: "#1a2b5f"
+features:
+  bot_user:
+    display_name: NJT Data
+    always_online: true
+oauth_config:
+  scopes:
+    bot:
+      - chat:write  # post, and edit its own posts
+      - chat:write.customize  # per-message icon
+      - channels:history  # read an alert's thread back before adding its "resolved" reply
+settings:
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

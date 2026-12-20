@@ -1,0 +1,16 @@
+# US-pinned fetch proxy for the other Workers here. Crons run wherever Cloudflare schedules them
+# (placement doesn't apply to `scheduled()`); `ctbk`'s poller was once run from Asia for days, and
+# lost about an hour of data a day. Placement does apply to fetch handlers, so requests made
+# through this Worker leave from us-east-1. Only reachable over a service binding.
+# Deploy this before the Workers that bind it.
+name = "njt-fetch"
+main = "index.ts"
+compatibility_date = "2026-06-01"
+workers_dev = false
+preview_urls = false
+
+[observability]
+enabled = true
+
+[placement]
+region = "aws:us-east-1"

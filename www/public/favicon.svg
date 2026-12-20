@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#1a2b5f"/>
+  <!-- wheels -->
+  <rect x="104" y="424" width="64" height="62" rx="16" fill="#0c1430"/>
+  <rect x="344" y="424" width="64" height="62" rx="16" fill="#0c1430"/>
+  <!-- mirrors -->
+  <path d="M84 150 H50 V190 M428 150 H462 V190" fill="none" stroke="#8b93a7" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="34" y="178" width="32" height="72" rx="12" fill="#8b93a7"/>
+  <rect x="446" y="178" width="32" height="72" rx="12" fill="#8b93a7"/>
+  <!-- body -->
+  <rect x="78" y="36" width="356" height="412" rx="44" fill="#eef1f6"/>
+  <!-- destination sign: a row of amber LEDs, with the next bus lit -->
+  <rect x="112" y="60" width="288" height="50" rx="14" fill="#10101c"/>
+  <g fill="#f5a623">
+    <circle cx="146" cy="85" r="9" opacity=".45"/>
+    <circle cx="190" cy="85" r="9" opacity=".45"/>
+    <circle cx="234" cy="85" r="9" opacity=".45"/>
+    <circle cx="278" cy="85" r="9" opacity=".45"/>
+    <rect x="308" y="73" width="66" height="24" rx="12"/>
+  </g>
+  <!-- windshield: two routes merging into a shared corridor, with live bus positions -->
+  <rect x="104" y="126" width="304" height="200" rx="26" fill="#10101c"/>
+  <g fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M140 168 H186 L232 214 H372" stroke="#3aa6e8"/>
+    <path d="M140 284 H186 L232 238 H372" stroke="#e0439a"/>
+  </g>
+  <g fill="#fff" stroke="#10101c" stroke-width="8">
+    <circle cx="168" cy="168" r="23"/>
+    <circle cx="322" cy="226" r="29"/>
+  </g>
+  <!-- headlights and bumper -->
+  <circle cx="134" cy="378" r="25" fill="#ffd76a"/>
+  <circle cx="378" cy="378" r="25" fill="#ffd76a"/>
+  <rect x="192" y="364" width="128" height="28" rx="14" fill="#9aa3b5"/>
+  <path d="M78 404 A44 44 0 0 0 80.8 420 H431.2 A44 44 0 0 0 434 404 Z" fill="#e0439a"/>
+</svg>

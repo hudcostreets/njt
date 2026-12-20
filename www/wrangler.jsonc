@@ -1,0 +1,24 @@
+// The site, on Workers + static assets. `pnpm deploy:worker` builds `dist/` first; a bare `wrangler deploy` ships
+// whatever `dist/` holds.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "njt-www",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-09-01",
+  "routes": [{ "pattern": "njt.hccs.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Only page routes (for title / link-preview tags), cards and the API; other static files skip the Worker
+    "run_worker_first": ["/", "/replay", "/files", "/files/*", "/health", "/og/*", "/api/*"],
+  },
+  // `remote`: `wrangler dev` reads the live bucket too. The Worker never writes.
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "njt", "remote": true }],
+  // Versions card URLs, so each deploy gets fresh images
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
+  "observability": { "enabled": true },
+  // Vite is on 8466
+  "dev": { "port": 8467 },
+}

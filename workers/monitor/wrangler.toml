@@ -1,0 +1,30 @@
+name = "njt-monitor"
+main = "index.ts"
+compatibility_date = "2026-06-01"
+workers_dev = true
+
+[observability]
+enabled = true
+
+# Must match the `*_CRON`s in index.ts
+[triggers]
+crons = ["*/5 * * * *", "7 * * * *", "4 * * * *"]
+
+[dev]
+port = 8464
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "njt"
+
+# NJT API token, shared with `njt-poller`
+[[kv_namespaces]]
+binding = "STATE"
+id = "aa3ae835cfb148ac87c6f36c2bf24e90"
+
+# NJT API calls go through the US-placed proxy (`../fetcher`)
+[[services]]
+binding = "FETCH"
+service = "njt-fetch"
+
+# Secrets (`wrangler secret put`): NJT_API_USERNAME, NJT_API_PASSWORD, SLACK_BOT_TOKEN

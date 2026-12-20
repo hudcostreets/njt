@@ -1,0 +1,9 @@
+name: njt-infra
+description: Cloudflare infra for njt (R2 bucket + KV namespace)
+runtime:
+  name: python
+  options:
+    toolchain: pip
+    virtualenv: venv
+backend:
+  url: file://./state

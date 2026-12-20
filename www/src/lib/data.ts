@@ -1,0 +1,40 @@
+import { useQuery } from '@tanstack/react-query'
+import type { FeatureCollection, Point, Polygon } from 'geojson'
+import corridorsUrl from '../../../corridors/corridors.geojson?url'
+import hudsonUrl from '../../../corridors/hudson.geojson?url'
+import stopsUrl from '../../../ridership/stops.geojson?url'
+import type { Corridors } from './corridors'
+import { decodeTracks } from '../../../workers/lib/tracks'
+import type { HealthPayload } from './health'
+import { coverage, withSpeeds, type Hour, type TracksIndex } from './replay'
+import { jerseyCity, type StopProps } from './ridership'
+
+async function getJson<T>(url: string): Promise<T> {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`)
+  return res.json()
+}
+
+const forever = { staleTime: Infinity, gcTime: Infinity }
+
+export const useCorridors = () => useQuery({ queryKey: ['corridors'], queryFn: () => getJson<Corridors>(corridorsUrl), ...forever })
+export const useCounty = () => useQuery({ queryKey: ['county'], queryFn: () => getJson<FeatureCollection<Polygon>>(hudsonUrl), ...forever })
+export const useStops = () => useQuery({ queryKey: ['stops'], queryFn: async () => jerseyCity(await getJson<FeatureCollection<Point, StopProps>>(stopsUrl)), ...forever })
+export const useHealth = () => useQuery({ queryKey: ['health'], queryFn: () => getJson<HealthPayload>('/api/health'), refetchInterval: 60_000 })
+
+/** Average buses on the road, by five minutes, over everything there is to replay */
+export const useCoverage = () => useQuery({ queryKey: ['tracks'], queryFn: async () => coverage(await getJson<TracksIndex>('/api/tracks')), refetchInterval: 10 * 60_000 })
+
+/** The hour of bus movement starting at `start` (epoch seconds) */
+export const hourQuery = (start: number) => ({
+  queryKey: ['tracks', start],
+  queryFn: async (): Promise<Hour> => {
+    const url = `/api/tracks/${new Date(start * 1000).toISOString().slice(0, 13).replace('T', '/')}`
+    const res = await fetch(url)
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`)
+    return withSpeeds(decodeTracks(new Uint8Array(await res.arrayBuffer())))
+  },
+  staleTime: Infinity,
+  // A few MB each once decoded
+  gcTime: 5 * 60_000,
+})

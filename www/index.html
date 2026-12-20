@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      // If the URL names a section (`?p=b`), hide `<html>` until the scroll spy lands on it, so the page top doesn't
+      // flash first. `useRevealAtSection` reveals once the section mounts; the 5s timeout is a fallback.
+      if (/[?&]p=/.test(location.search) || location.hash) {
+        document.documentElement.style.visibility = 'hidden';
+        setTimeout(function() { document.documentElement.style.visibility = ''; }, 5000);
+      }
+    </script>
+    <script>
+      // Set theme before first paint to avoid flash
+      (function() {
+        var p = new URLSearchParams(location.search).get('T')
+        document.documentElement.setAttribute('data-theme', p === 'l' ? 'light' : p === 's' ? 'system' : 'dark')
+      })()
+    </script>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>NJT data</title>
+    <meta name="description" content="How often the bus comes on every Hudson County street, from NJ TRANSIT's schedules, plus an archive of its live bus data." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://njt.hccs.dev/" />
+    <meta property="og:title" content="How often the bus comes" />
+    <meta property="og:description" content="Scheduled bus frequency on every Hudson County street, all NJ TRANSIT routes combined." />
+    <meta property="og:image" content="https://njt.hccs.dev/og/index.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Map of scheduled bus frequency in Hudson County" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

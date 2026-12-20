@@ -1,0 +1,124 @@
+# NJT data
+
+**[njt.hccs.dev](https://njt.hccs.dev)**
+
+Kitchen-sink for exploring NJ Transit data (bus, light rail, commuter rail).
+
+## Site
+[`www/`](www): a map of how often buses run and where people ride, a replay of where every bus went, a browser for the raw archive, and the archive's health. Vite + React, served by a Cloudflare Worker that also draws the link-preview cards.
+
+```bash
+cd www && pnpm install
+pnpm dev          # http://localhost:8466
+pnpm dev:worker   # the API (port 8467), reading the live bucket; /replay, /files and /health need it
+```
+
+`pnpm test`, `pnpm lint` and `pnpm typecheck:worker` check it; `pnpm deploy:worker` builds and deploys it.
+
+`scripts/movie.mjs` records `/replay` as an MP4 (it needs Chrome, ffmpeg and both servers above). Times are Eastern:
+
+```bash
+node scripts/movie.mjs -f 261219T1600 -t 261219T2000 -s 40 -h 1350 -q 'll=40.7420-74.0600+11.35' tmp/movies/evening.mp4
+```
+
+### Using the data elsewhere
+Any site or script can read these from `https://njt.hccs.dev`:
+
+| Address | What |
+|---|---|
+| [`/data/corridors.geojson`](https://njt.hccs.dev/data/corridors.geojson) | scheduled buses an hour on each Hudson County street, by direction and time of day ([about](#bus-frequency-map)) |
+| [`/data/stops.geojson`](https://njt.hccs.dev/data/stops.geojson), [`/data/routes.json`](https://njt.hccs.dev/data/routes.json) | riders by stop, and by route and month ([about](ridership/README.md)) |
+| [`/api/health`](https://njt.hccs.dev/api/health) | the archive's health; `schedules` lists every schedule version saved, with its `key` |
+| [`/api/files/get?path=…`](https://njt.hccs.dev/api/files/get?path=history/2026-12-19.json) | any file in the [raw archive](https://njt.hccs.dev/files), such as a schedule's `key` |
+| [`/api/tracks`](https://njt.hccs.dev/api/tracks), `/api/tracks/{date}/{hour}` | every bus's movement, by UTC hour ([format](workers/lib/tracks.ts)) |
+
+If you publish something from it, say that the data came from NJ TRANSIT, but not that NJ TRANSIT endorses it or that it's accurate or real-time (see its [terms][terms]).
+
+## Sources
+
+### 1. Static GTFS (public, no account)
+- [`bus_data.zip`] (~50MB zipped, ~205MB unzipped; `shapes.txt` + `stop_times.txt` are most of it)
+- [`rail_data.zip`] (~3MB)
+- Also mirrored on [Transitland][tl-bus].
+- No `calendar.txt`, only `calendar_dates.txt`. The 2026-12-08 bus feed covers service 2026-12-07 – 2027-06-04.
+- Bus `stops.txt` `stop_code` (not `stop_id`) = the "Stop Num" in NJT's OPRA stop-activity spreadsheets, so OPRA'd stop ridership joins straight onto stop coordinates.
+
+### 2. Developer API (free account)
+Register at [developer.njtransit.com/registration][reg]. Auth is a username/password form-POST that returns a token (~24h). Every call is a `multipart/form-data` POST.
+
+| App | Endpoint | What | Limits (per docs) |
+|---|---|---|---|
+| GTFS-BUS (G2) | `pcsdata.njtransit.com/api/GTFSG2/` | static GTFS zip; GTFS-RT alerts, trip updates, vehicle positions | none stated |
+| BUSDATA | `pcsdata.njtransit.com/api/BUSDV2/` | "DepartureVision" JSON: routes, stops, next departures at a stop, vehicles near a lat/lon, trip stop lists | none stated |
+| RailData | `raildata.njt.gov/api/TrainData/` | stations, station messages, next-19 departures, 27h schedule (5 calls/day), train stop lists, vehicle data | token: 10/day; data: 40k/day |
+| GTFS-RAIL | `raildata.njt.gov/api/GTFSRT/` | static GTFS; GTFS-RT | token: 10/day; GTFS-RT unlimited |
+
+Docs: [BUSDATA PDF][busdata-pdf], [bus GTFS(-RT) G2 PDF][bus-gtfsrt-pdf], [RailData PDF][raildata-pdf], [rail GTFS-RT PDF][rail-gtfsrt-pdf]; Swagger: [bus][pcs-swagger], [rail][rail-swagger]. (The PDFs say `raildata.njtransit.com`; the portal's current examples use `raildata.njt.gov`.)
+
+**It's real-time only, with no history.** Any longitudinal analysis (speeds, bunching, on-time performance, cancellations) requires polling and archiving it ourselves (see [`specs/gtfs-archive.md`](specs/gtfs-archive.md)).
+
+**The G2 feeds use their own static GTFS, not the public `bus_data.zip`.** RT trip IDs match 0% of the public zip's, but 100% of G2 `getGTFS`'s. In G2, `route_id` = the route's short name (`87`, `HBLR`) and `stop_id` = `stop_code`, so OPRA "Stop Num"s join directly on `stop_id`. G2 adds `calendar.txt`, `feed_info.txt` (a daily `feed_version`, e.g. `20261218-1523-B`) and `trips_internal.txt`, and includes HBLR and AC Rail; `block_id` is empty.
+
+[`api.py`](api.py) wraps it, reading `$NJT_API_USERNAME` and `$NJT_API_PASSWORD` from `.envrc` and caching the token (mode 600) in `~/.cache/njt/`:
+- `api.py token`: get (or reuse) a token; prints its age, never its value
+- `api.py static`: download the G2 static GTFS to `tmp/gtfs/g2/bus_g2.zip`
+- `api.py rt [vehicles|trips|alerts]`: save one RT snapshot to `tmp/rt/` and summarize it
+
+[`workers/`](workers) archives the bus feeds to Cloudflare R2 (design: [`specs/gtfs-archive.md`](specs/gtfs-archive.md)):
+- `njt-poller` saves every vehicle-position update, plus trip updates and alerts every minute.
+- `njt-monitor` saves each new schedule version, totals each hour into `history/`, serves [`/health`][health], and posts problems to Slack.
+- `njt-fetch` makes the other two's NJT requests from the US.
+- `njt-tracks` turns each finished hour of vehicle positions into one small file of bus movement, for the site's replay.
+
+Run `pnpm test` and `pnpm typecheck` there; `pnpm deploy:all` deploys them all. Their bucket and KV namespace are declared in [`infra/`](infra) (`cd infra && pulumi up`).
+
+NJT's [developer terms][terms] allow storing and redistributing the data from our own servers, as-is, at up to 100k requests a day. Published work can say the data came from NJT, but not that NJT endorses it or that it's accurate, and must say it may not be real-time if it's over a minute old.
+
+The bus Swagger ("PCSData V3") also documents NJT-internal ops endpoints: `BUSConsole/*` and `Reports/getOnTimeReportsBy{Route,Garage,Lane,Run}`, `getQuarterlyOTPReport`, `getDelayReasonsReport`, plus starter sheets that log passenger on/off counts at terminals. Developer accounts aren't meant to use these, but they show which reports NJT generates, so they're good OPRA targets.
+
+### 3. OPRA'd data ([Drive: "NJ Transit Ridership"][drive])
+Public-records (OPRA) responses gathered by HCCS volunteers, 2022–25. Mostly PDFs (they need table extraction); xlsx files are marked.
+
+- **Bus**
+  - Stop-level: Weekday/Sat/Sun "Ridership by Route and Stop" (Apr 2019; 12 Newark-area routes, of which only the 1 enters Hudson County); **Jersey City Stop Activity, April 2025 pick (xlsx)**: county, town, on/at street, direction, stop #, route, and ons/offs for Wk/Sat/Sun; ~1.2k stop×route rows covering 24 routes (plus a JFK Blvd-only version)
+  - Route-level: weekday/Sat/Sun averages per line (Dec 2018 – Oct 2021); average by month (2019, 2022; plus the 126 in 2022); Q1 FY23; Q3 2019 comparison; **NJT Bus Ridership 2018–2023 (xlsx)**; annual ridership + fare recovery by line, 2023–24
+  - Private carriers (2023, xlsx)
+- **Light rail**: per line (HBLR / NLR / River Line) FY2019 and 3Q19; average weekday boardings 2020 and 2021; Q1 FY23
+- **Commuter rail**: average weekday boardings by station, quarterly 2020Q4–2022Q4; weekend boardings FY20–FY22; 3QFY19 ticket sales; 2012–15 comparison (xlsx)
+- **Quarterly Ridership Trends Reports** (public): 3Q2019–4Q2021
+
+Received but not in Drive yet: FY25 fare recovery + ridership (bus and light rail), and HBLR fare recovery.
+
+### 4. Related work
+- [Hudson County Bus Service][hcbs] (by an HCCS volunteer): 54 routes clipped to Hudson County, ranked by scheduled trips (weekday/Sat/Sun, AM/PM peak, peak hour, span), built from the static bus GTFS via Transitland. It uses trips as a stand-in for ridership.
+- [njtracks.app] (uses the [`bamnet/njtapi`] Go wrapper): rail; archives its own delay history.
+
+## Bus-frequency map
+[`corridors/`](corridors) combines every NJT route on each Hudson County street into one headway, by direction and time of day, from the G2 schedule. It's the evidence layer for proposing a BRT network, and what the [site](#site)'s map draws.
+- `corridors.py build` regenerates `corridors.geojson`; `corridors.py top` ranks streets; `spot_check.sql` counts buses independently from the raw schedule.
+- It shows scheduled service, not buses that actually ran, and only NJT's routes.
+
+## Ridership
+[`ridership/`](ridership) turns three of the OPRA files into tidy data: ons and offs by stop (Jersey City 2025; Newark-area routes 2019) and riders by route and month statewide (2018–2023). Its README has the coverage, checks and known gaps.
+
+## Ideas
+- Rank the [Hudson County Bus Service][hcbs] map's routes by riders instead of trips, from `ridership/routes.json`.
+- Archive the GTFS-RT feeds and static GTFS snapshots → speeds, bunching, reliability, cancellations and crowding by corridor (e.g. JFK Blvd, Bergen Ave), plus service changes between "picks": the evidence base for bus lanes and BRT. Design: [`specs/gtfs-archive.md`](specs/gtfs-archive.md).
+- Extract the rest of the OPRA PDFs into tidy tables.
+
+[`bus_data.zip`]: https://www.njtransit.com/bus_data.zip
+[`rail_data.zip`]: https://www.njtransit.com/rail_data.zip
+[tl-bus]: https://www.transit.land/feeds/f-dr5-nj~transit~bus
+[health]: https://njt-monitor.hccs-ctbk.workers.dev/health
+[terms]: https://developer.njtransit.com/terms/
+[reg]: https://developer.njtransit.com/registration/
+[busdata-pdf]: https://developer.njtransit.com/registration/files/NJTRANSIT_BUSDATA_V1.pdf
+[bus-gtfsrt-pdf]: https://developer.njtransit.com/registration/files/NJTRANSIT_BUS_GTFSRT_G2%203.pdf
+[raildata-pdf]: https://developer.njtransit.com/registration/files/NJTRANSIT_RailData_API_V2_1.pdf
+[rail-gtfsrt-pdf]: https://developer.njtransit.com/registration/files/NJTRANSIT_Rail_GTFSRT_V1.pdf
+[pcs-swagger]: https://pcsdata.njtransit.com/swagger/index.html
+[rail-swagger]: https://raildata.njtransit.com/swagger/index.html
+[drive]: https://drive.google.com/drive/folders/1IkeX8EOavWC1uUa1eHIIbVmE8i5tDuwE
+[hcbs]: https://neon-basbousa-161593.netlify.app/
+[njtracks.app]: https://njtracks.app/
+[`bamnet/njtapi`]: https://github.com/bamnet/njtapi
