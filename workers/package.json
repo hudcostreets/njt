@@ -4,22 +4,27 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "deploy:all": "pnpm deploy:fetcher && pnpm deploy:poller && pnpm deploy:monitor && pnpm deploy:tracks",
+    "deploy:all": "pnpm deploy:fetcher && pnpm deploy:poller && pnpm deploy:monitor && pnpm deploy:tracks && pnpm deploy:tables",
     "deploy:fetcher": "wrangler deploy -c fetcher/wrangler.toml",
     "deploy:monitor": "wrangler deploy -c monitor/wrangler.toml",
     "deploy:poller": "wrangler deploy -c poller/wrangler.toml",
+    "deploy:tables": "wrangler deploy -c tables/wrangler.toml",
     "deploy:tracks": "wrangler deploy -c tracks/wrangler.toml",
     "dev:monitor": "wrangler dev -c monitor/wrangler.toml -c fetcher/wrangler.toml --test-scheduled --persist-to .wrangler/state",
     "dev:poller": "wrangler dev -c poller/wrangler.toml -c fetcher/wrangler.toml --test-scheduled --persist-to .wrangler/state",
+    "tables:local": "esbuild tables/local.ts --bundle --platform=node --format=esm --outfile=../tmp/tables-local.mjs --log-level=warning && node ../tmp/tables-local.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@open-athena/thrds": "https://github.com/Open-Athena/thrds#6b342faa3a9a3cbae87b7d8b4231e4493a6f9f75",
+    "hyparquet-writer": "^0.18.10",
     "tk-cfw": "github:hudcostreets/tk#85b1d07103de9c3beee9d4cac881d9e54a180ebf&path:/js/packages/tk-cfw"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20241218.0",
+    "esbuild": "^0.28.2",
+    "hyparquet": "^1.35.2",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0",
     "wrangler": "^4.176.0"

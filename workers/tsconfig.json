@@ -9,5 +9,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["lib", "fetcher", "poller", "monitor", "tracks", "test"]
+  "include": ["lib", "fetcher", "poller", "monitor", "tracks", "tables", "test"]
 }

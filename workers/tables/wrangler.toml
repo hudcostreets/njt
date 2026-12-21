@@ -1,0 +1,22 @@
+name = "njt-tables"
+main = "index.ts"
+compatibility_date = "2026-06-01"
+workers_dev = false
+
+[observability]
+enabled = true
+
+# Past the hour, after `njt-tracks` (:03) and the monitor's history (:04) and schedule check (:07)
+[triggers]
+crons = ["11 * * * *"]
+
+# An hour of trip updates at a weekday rush takes ~10 s to decode; the default limit is 30 s, and a run may build 3
+[limits]
+cpu_ms = 300000
+
+[dev]
+port = 8463
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "njt"

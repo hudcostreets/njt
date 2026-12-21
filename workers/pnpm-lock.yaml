@@ -11,6 +11,9 @@ importers:
       '@open-athena/thrds':
         specifier: https://github.com/Open-Athena/thrds#6b342faa3a9a3cbae87b7d8b4231e4493a6f9f75
         version: https://codeload.github.com/Open-Athena/thrds/tar.gz/6b342faa3a9a3cbae87b7d8b4231e4493a6f9f75(react@19.3.1)
+      hyparquet-writer:
+        specifier: ^0.18.10
+        version: 0.18.10
       tk-cfw:
         specifier: github:hudcostreets/tk#85b1d07103de9c3beee9d4cac881d9e54a180ebf&path:/js/packages/tk-cfw
         version: https://codeload.github.com/hudcostreets/tk/tar.gz/85b1d07103de9c3beee9d4cac881d9e54a180ebf#path:/js/packages/tk-cfw
@@ -18,6 +21,12 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^4.20241218.0
         version: 4.20260702.1
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      hyparquet:
+        specifier: ^1.35.2
+        version: 1.35.2
       typescript:
         specifier: ^5.7.0
         version: 5.9.3
@@ -786,6 +795,12 @@ packages:
 
   humanize-ms@1.2.1:
     resolution: {integrity: sha512-Fl70vYtsAFb/C06PTS9dZBo7ihau+Tu/DNCk/OyHhea07S+aeMWpFFkUaXRa8fI+ScZbEI8dfSxwY7gxZ9SAVQ==}
+
+  hyparquet-writer@0.18.10:
+    resolution: {integrity: sha512-tkLPoxjFnENNwdNfrN02emuwl+099j3SVackDJx4oYnR4NTPbUwqJqS9lYnv2/kmA5SFLhYb8oYl5EkujCX5fA==}
+
+  hyparquet@1.35.2:
+    resolution: {integrity: sha512-ujMaGyAjBYrwtncVc51/E28vpKoSiAi2Cy6XT6XGb1Ghm2Dn/AIr/za4NOrLz2zMyudS61r9sPHdIbhqzsNr1A==}
 
   js-tokens@9.0.1:
     resolution: {integrity: sha512-mxa9E9ITFOt0ban3j6L5MpjwegGz6lBQmM1IJkWeBZGcMxto50+eWdjC/52xDbS2vy0k7vIMK0Fe2wfL9OQSpQ==}
@@ -1670,6 +1685,12 @@ snapshots:
   humanize-ms@1.2.1:
     dependencies:
       ms: 2.1.3
+
+  hyparquet-writer@0.18.10:
+    dependencies:
+      hyparquet: 1.35.2
+
+  hyparquet@1.35.2: {}
 
   js-tokens@9.0.1: {}
 

@@ -1,0 +1,698 @@
+{
+ "trips": {
+  "trips-0-210010Z-8a02464c.pb": {
+   "timestamp": 1797800410,
+   "updates": [
+    {
+     "trip": "26920307",
+     "date": "20261220",
+     "route": "319",
+     "rel": 0,
+     "vehicle": "18110",
+     "timestamp": 1797800245,
+     "delay": -136,
+     "stops": [
+      {
+       "seq": 4,
+       "stop": "31064-3",
+       "rel": 0,
+       "arrival": {
+        "time": 1797800264,
+        "scheduled": 1797800400
+       },
+       "departure": {
+        "time": 1797800264,
+        "scheduled": 1797800400
+       }
+      },
+      {
+       "seq": 5,
+       "stop": "10186-3",
+       "rel": 0,
+       "arrival": {
+        "time": 1797800400,
+        "scheduled": 1797800400
+       },
+       "departure": {
+        "time": 1797800400,
+        "scheduled": 1797800400
+       }
+      }
+     ]
+    },
+    {
+     "trip": "27048074",
+     "date": "20261220",
+     "route": "551",
+     "rel": 0,
+     "vehicle": "18059",
+     "timestamp": 1797800386,
+     "delay": 277,
+     "stops": [
+      {
+       "seq": 1,
+       "stop": "33494",
+       "rel": 0,
+       "arrival": {
+        "time": 1797800377,
+        "scheduled": 1797800100
+       },
+       "departure": {
+        "time": 1797800377,
+        "scheduled": 1797800100
+       }
+      },
+      {
+       "seq": 2,
+       "stop": "15009",
+       "rel": 0,
+       "arrival": {
+        "time": 1797800831,
+        "scheduled": 1797800880
+       },
+       "departure": {
+        "time": 1797800831,
+        "scheduled": 1797800880
+       }
+      },
+      {
+       "seq": 3,
+       "stop": "15035-4",
+       "rel": 0,
+       "arrival": {
+        "time": 1797801101,
+        "scheduled": 1797801480
+       },
+       "departure": {
+        "time": 1797801101,
+        "scheduled": 1797801480
+       }
+      },
+      {
+       "seq": 4,
+       "stop": "16444-Park_Ride",
+       "rel": 0,
+       "arrival": {
+        "time": 1797802831,
+        "scheduled": 1797802980
+       },
+       "departure": {
+        "time": 1797802831,
+        "scheduled": 1797802980
+       }
+      },
+      {
+       "seq": 5,
+       "stop": "31064-..",
+       "rel": 2,
+       "arrival": null,
+       "departure": null
+      }
+     ]
+    },
+    {
+     "trip": "27048075",
+     "date": "20261220",
+     "route": "551",
+     "rel": 3,
+     "vehicle": "",
+     "timestamp": 0,
+     "delay": 0,
+     "stops": []
+    }
+   ]
+  },
+  "trips-1-210115Z-ee44be58.pb": {
+   "timestamp": 1797800475,
+   "updates": [
+    {
+     "trip": "26920307",
+     "date": "20261220",
+     "route": "319",
+     "rel": 0,
+     "vehicle": "18110",
+     "timestamp": 1797800245,
+     "delay": -136,
+     "stops": [
+      {
+       "seq": 4,
+       "stop": "31064-3",
+       "rel": 0,
+       "arrival": {
+        "time": 1797800264,
+        "scheduled": 1797800400
+       },
+       "departure": {
+        "time": 1797800264,
+        "scheduled": 1797800400
+       }
+      },
+      {
+       "seq": 5,
+       "stop": "10186-3",
+       "rel": 0,
+       "arrival": {
+        "time": 1797800400,
+        "scheduled": 1797800400
+       },
+       "departure": {
+        "time": 1797800400,
+        "scheduled": 1797800400
+       }
+      }
+     ]
+    },
+    {
+     "trip": "27048074",
+     "date": "20261220",
+     "route": "551",
+     "rel": 0,
+     "vehicle": "18059",
+     "timestamp": 1797800452,
+     "delay": 337,
+     "stops": [
+      {
+       "seq": 1,
+       "stop": "33494",
+       "rel": 0,
+       "arrival": {
+        "time": 1797800437,
+        "scheduled": 1797800100
+       },
+       "departure": {
+        "time": 1797800437,
+        "scheduled": 1797800100
+       }
+      },
+      {
+       "seq": 2,
+       "stop": "15009",
+       "rel": 0,
+       "arrival": {
+        "time": 1797800891,
+        "scheduled": 1797800880
+       },
+       "departure": {
+        "time": 1797800891,
+        "scheduled": 1797800880
+       }
+      },
+      {
+       "seq": 3,
+       "stop": "15035-4",
+       "rel": 0,
+       "arrival": {
+        "time": 1797801161,
+        "scheduled": 1797801480
+       },
+       "departure": {
+        "time": 1797801161,
+        "scheduled": 1797801480
+       }
+      },
+      {
+       "seq": 4,
+       "stop": "16444-Park_Ride",
+       "rel": 0,
+       "arrival": {
+        "time": 1797802831,
+        "scheduled": 1797802980
+       },
+       "departure": {
+        "time": 1797802831,
+        "scheduled": 1797802980
+       }
+      },
+      {
+       "seq": 5,
+       "stop": "31064-..",
+       "rel": 2,
+       "arrival": null,
+       "departure": null
+      }
+     ]
+    },
+    {
+     "trip": "27048075",
+     "date": "20261220",
+     "route": "551",
+     "rel": 3,
+     "vehicle": "",
+     "timestamp": 0,
+     "delay": 0,
+     "stops": []
+    }
+   ]
+  },
+  "trips-2-210220Z-7cb1fc68.pb": {
+   "timestamp": 1797800540,
+   "updates": [
+    {
+     "trip": "26920307",
+     "date": "20261220",
+     "route": "319",
+     "rel": 0,
+     "vehicle": "18110",
+     "timestamp": 1797800245,
+     "delay": -136,
+     "stops": [
+      {
+       "seq": 4,
+       "stop": "31064-3",
+       "rel": 0,
+       "arrival": {
+        "time": 1797800264,
+        "scheduled": 1797800400
+       },
+       "departure": {
+        "time": 1797800264,
+        "scheduled": 1797800400
+       }
+      },
+      {
+       "seq": 5,
+       "stop": "10186-3",
+       "rel": 0,
+       "arrival": {
+        "time": 1797800400,
+        "scheduled": 1797800400
+       },
+       "departure": {
+        "time": 1797800400,
+        "scheduled": 1797800400
+       }
+      }
+     ]
+    },
+    {
+     "trip": "27048074",
+     "date": "20261220",
+     "route": "551",
+     "rel": 0,
+     "vehicle": "18059",
+     "timestamp": 1797800519,
+     "delay": 402,
+     "stops": [
+      {
+       "seq": 1,
+       "stop": "33494",
+       "rel": 0,
+       "arrival": {
+        "time": 1797800502,
+        "scheduled": 1797800100
+       },
+       "departure": {
+        "time": 1797800502,
+        "scheduled": 1797800100
+       }
+      },
+      {
+       "seq": 2,
+       "stop": "15009",
+       "rel": 0,
+       "arrival": {
+        "time": 1797800955,
+        "scheduled": 1797800880
+       },
+       "departure": {
+        "time": 1797800955,
+        "scheduled": 1797800880
+       }
+      },
+      {
+       "seq": 3,
+       "stop": "15035-4",
+       "rel": 0,
+       "arrival": {
+        "time": 1797801225,
+        "scheduled": 1797801480
+       },
+       "departure": {
+        "time": 1797801225,
+        "scheduled": 1797801480
+       }
+      },
+      {
+       "seq": 4,
+       "stop": "16444-Park_Ride",
+       "rel": 0,
+       "arrival": {
+        "time": 1797802831,
+        "scheduled": 1797802980
+       },
+       "departure": {
+        "time": 1797802831,
+        "scheduled": 1797802980
+       }
+      },
+      {
+       "seq": 5,
+       "stop": "31064-..",
+       "rel": 2,
+       "arrival": null,
+       "departure": null
+      }
+     ]
+    },
+    {
+     "trip": "27048075",
+     "date": "20261220",
+     "route": "551",
+     "rel": 3,
+     "vehicle": "",
+     "timestamp": 0,
+     "delay": 0,
+     "stops": []
+    }
+   ]
+  }
+ },
+ "tables": {
+  "trips": [
+   {
+    "trip_id": "26920307",
+    "start_date": "20261220",
+    "route_id": "319",
+    "vehicle": "18110",
+    "first_seen": 1797800410,
+    "last_seen": 1797800540,
+    "n_obs": 3,
+    "canceled_first": null,
+    "canceled_last": null,
+    "rel": 0,
+    "delay": -136,
+    "feed_version": "V"
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "route_id": "551",
+    "vehicle": "18059",
+    "first_seen": 1797800410,
+    "last_seen": 1797800540,
+    "n_obs": 3,
+    "canceled_first": null,
+    "canceled_last": null,
+    "rel": 0,
+    "delay": 402,
+    "feed_version": "V"
+   },
+   {
+    "trip_id": "27048075",
+    "start_date": "20261220",
+    "route_id": "551",
+    "vehicle": null,
+    "first_seen": 1797800410,
+    "last_seen": 1797800540,
+    "n_obs": 3,
+    "canceled_first": 1797800410,
+    "canceled_last": 1797800540,
+    "rel": 3,
+    "delay": 0,
+    "feed_version": "V"
+   }
+  ],
+  "stop_times": [
+   {
+    "trip_id": "26920307",
+    "start_date": "20261220",
+    "stop_sequence": 4,
+    "stop_id": "31064-3",
+    "rel": 0,
+    "sched": 1797800400,
+    "time": 1797800264,
+    "dep_sched": null,
+    "dep_time": null,
+    "first_seen": 1797800410,
+    "last_seen": 1797800540,
+    "changed_at": 1797800410,
+    "n_obs": 3
+   },
+   {
+    "trip_id": "26920307",
+    "start_date": "20261220",
+    "stop_sequence": 5,
+    "stop_id": "10186-3",
+    "rel": 0,
+    "sched": 1797800400,
+    "time": 1797800400,
+    "dep_sched": null,
+    "dep_time": null,
+    "first_seen": 1797800410,
+    "last_seen": 1797800540,
+    "changed_at": 1797800410,
+    "n_obs": 3
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 1,
+    "stop_id": "33494",
+    "rel": 0,
+    "sched": 1797800100,
+    "time": 1797800502,
+    "dep_sched": null,
+    "dep_time": null,
+    "first_seen": 1797800410,
+    "last_seen": 1797800540,
+    "changed_at": 1797800540,
+    "n_obs": 3
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 2,
+    "stop_id": "15009",
+    "rel": 0,
+    "sched": 1797800880,
+    "time": 1797800955,
+    "dep_sched": null,
+    "dep_time": null,
+    "first_seen": 1797800410,
+    "last_seen": 1797800540,
+    "changed_at": 1797800540,
+    "n_obs": 3
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 3,
+    "stop_id": "15035-4",
+    "rel": 0,
+    "sched": 1797801480,
+    "time": 1797801225,
+    "dep_sched": null,
+    "dep_time": null,
+    "first_seen": 1797800410,
+    "last_seen": 1797800540,
+    "changed_at": 1797800540,
+    "n_obs": 3
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 4,
+    "stop_id": "16444-Park_Ride",
+    "rel": 0,
+    "sched": 1797802980,
+    "time": 1797802831,
+    "dep_sched": null,
+    "dep_time": null,
+    "first_seen": 1797800410,
+    "last_seen": 1797800540,
+    "changed_at": 1797800410,
+    "n_obs": 3
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 5,
+    "stop_id": "31064-..",
+    "rel": 2,
+    "sched": null,
+    "time": null,
+    "dep_sched": null,
+    "dep_time": null,
+    "first_seen": 1797800410,
+    "last_seen": 1797800540,
+    "changed_at": 1797800410,
+    "n_obs": 3
+   }
+  ],
+  "predictions": [
+   {
+    "trip_id": "26920307",
+    "start_date": "20261220",
+    "stop_sequence": 4,
+    "ts": 1797800410,
+    "time": 1797800264
+   },
+   {
+    "trip_id": "26920307",
+    "start_date": "20261220",
+    "stop_sequence": 5,
+    "ts": 1797800410,
+    "time": 1797800400
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 1,
+    "ts": 1797800410,
+    "time": 1797800377
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 1,
+    "ts": 1797800475,
+    "time": 1797800437
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 1,
+    "ts": 1797800540,
+    "time": 1797800502
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 2,
+    "ts": 1797800410,
+    "time": 1797800831
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 2,
+    "ts": 1797800475,
+    "time": 1797800891
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 2,
+    "ts": 1797800540,
+    "time": 1797800955
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 3,
+    "ts": 1797800410,
+    "time": 1797801101
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 3,
+    "ts": 1797800475,
+    "time": 1797801161
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 3,
+    "ts": 1797800540,
+    "time": 1797801225
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 4,
+    "ts": 1797800410,
+    "time": 1797802831
+   },
+   {
+    "trip_id": "27048074",
+    "start_date": "20261220",
+    "stop_sequence": 5,
+    "ts": 1797800410,
+    "time": null
+   }
+  ]
+ },
+ "alerts": [
+  {
+   "id": "58899",
+   "periods": [
+    [
+     1797742800,
+     1797829200
+    ]
+   ],
+   "routes": [
+    "107",
+    "107"
+   ],
+   "stops": [],
+   "trips": [],
+   "cause": 1,
+   "effect": 8,
+   "header": "107",
+   "description": "NJ TRANSIT bus service traveling into and out of the New York Port Authority Bus Terminal is operating on or close to schedule following earlier heavy traffic on Route 495.",
+   "url": ""
+  },
+  {
+   "id": "58900",
+   "periods": [
+    [
+     1797742800,
+     1797829200
+    ]
+   ],
+   "routes": [
+    "108",
+    "108"
+   ],
+   "stops": [],
+   "trips": [],
+   "cause": 1,
+   "effect": 8,
+   "header": "108",
+   "description": "NJ TRANSIT bus service traveling into and out of the New York Port Authority Bus Terminal is operating on or close to schedule following earlier heavy traffic on Route 495.",
+   "url": ""
+  },
+  {
+   "id": "58901",
+   "periods": [
+    [
+     1797742800,
+     1797829200
+    ]
+   ],
+   "routes": [
+    "111",
+    "111"
+   ],
+   "stops": [],
+   "trips": [],
+   "cause": 1,
+   "effect": 8,
+   "header": "111",
+   "description": "NJ TRANSIT bus service traveling into and out of the New York Port Authority Bus Terminal is operating on or close to schedule following earlier heavy traffic on Route 495.",
+   "url": ""
+  },
+  {
+   "id": "58899",
+   "periods": [
+    [
+     1797742800,
+     1797829200
+    ]
+   ],
+   "routes": [
+    "107",
+    "107"
+   ],
+   "stops": [],
+   "trips": [],
+   "cause": 1,
+   "effect": 8,
+   "header": "107",
+   "description": "NJ TRANSIT bus service traveling into and out of the New York Port Authority Bus Terminal is operating on or close to schedule following earlier heavy traffic on Route 495.",
+   "url": ""
+  }
+ ]
+}

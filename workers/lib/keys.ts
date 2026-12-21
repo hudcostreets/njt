@@ -36,6 +36,19 @@ export function parseTracksKey(key: string): number {
 	return Date.parse(`${m[1]}T${m[2]}:00:00Z`);
 }
 
+/** Compact tables (`tables.ts`), one parquet file per table per UTC hour */
+export type TableName = 'trips' | 'stop_times' | 'predictions' | 'alerts';
+export const TABLES: TableName[] = ['trips', 'stop_times', 'predictions', 'alerts'];
+export const TABLES_VERSION = 'v1';
+export const tablePrefix = (table: TableName): string => `derived/${table}/${TABLES_VERSION}/`;
+export const tableKey = (table: TableName, ms: number): string => `${tablePrefix(table)}${dateStr(ms)}/${iso(ms).slice(11, 13)}.parquet`;
+/** Inverse of `tableKey`: the hour, epoch ms */
+export function parseTableKey(key: string): number {
+	const m = key.match(/(\d{4}-\d{2}-\d{2})\/(\d{2})\.parquet$/);
+	if (!m) throw new Error(`Not a table key: ${key}`);
+	return Date.parse(`${m[1]}T${m[2]}:00:00Z`);
+}
+
 export const heartbeatKey = (ms: number): string => `heartbeat/${minuteStr(ms)}.txt`;
 export const tickKey = (ms: number): string => `ticks/${minuteStr(ms)}.json`;
 export const staticKey = (source: string, version: string): string => `static/${source}/${version}.zip`;
