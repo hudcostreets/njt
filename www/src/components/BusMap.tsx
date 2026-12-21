@@ -35,9 +35,16 @@ const color = ({ view, colorBy, palette, frequentMin }: Look): ExpressionSpecifi
     ['match', ['get', key('mix', view)], ...MIXES.flatMap((m, i) => [[...m.ids], palette.mix[i]]), palette.rare]] as unknown as ExpressionSpecification
   : step(view, palette.ramp)
 
+// Riders on board: width is proportional to riders, down to a hairline; each direction sits right of the centerline, as the buses do
+const RIDERS_PER_PX = 500
+const ridersPx = (k: number): ExpressionSpecification => ['max', 1.5 * k, ['*', k / RIDERS_PER_PX, ['get', 'riders']]]
+const ridersWidth = (extra = 0) => atZoom(k => ['+', extra, ridersPx(k)])
+const ridersOffset = atZoom(k => ['+', .6, ['/', ridersPx(k), 2]])
+
 function draw(map: maplibregl.Map, look: Look) {
   const { view, show } = look
   for (const id of [...LINES, 'bus-casing', 'bus-arrows']) map.setLayoutProperty(id, 'visibility', show === 'riders' ? 'none' : 'visible')
+  map.setLayoutProperty('riders', 'visibility', show === 'riders' ? 'visible' : 'none')
   if (map.getLayer('stops')) map.setLayoutProperty('stops', 'visibility', show === 'buses' ? 'none' : 'visible')
   const running: FilterSpecification = ['>', ['get', key('n', view)], 0]
   const stops = (op: '>' | '=='): FilterSpecification => [op, ['get', `${view.period}_n_s`], 0] as FilterSpecification
@@ -53,8 +60,8 @@ function draw(map: maplibregl.Map, look: Look) {
   map.setFilter('bus-casing', running)
   map.setPaintProperty('bus-casing', 'line-width', width(view, 2.4))
   map.setPaintProperty('bus-casing', 'line-offset', offset(view))
-  map.setPaintProperty('bus-hover', 'line-width', width(view, 7))
-  map.setPaintProperty('bus-hover', 'line-offset', offset(view))
+  map.setPaintProperty('bus-hover', 'line-width', show === 'riders' ? ridersWidth(7) : width(view, 7))
+  map.setPaintProperty('bus-hover', 'line-offset', show === 'riders' ? ridersOffset : offset(view))
   map.setLayoutProperty('bus-arrows', 'icon-offset', step(view, BUCKETS.map(b => ['literal', [0, b.width * .9 + .8]])))
 }
 
@@ -81,6 +88,11 @@ function addLayers(map: maplibregl.Map, data: Corridors, county: FeatureCollecti
   // Sets the buses apart from the roads they're on
   map.addLayer({ id: 'bus-casing', type: 'line', source: 'bus', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': palette.fade, 'line-opacity': .8 } }, label)
   map.addLayer({ id: 'bus-hover', type: 'line', source: 'bus', filter: ['==', ['id'], -1], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': palette.hover } }, label)
+  map.addLayer({ id: 'riders', type: 'line', source: 'bus', filter: ['has', 'riders'], layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'riders'] }, paint: {
+    'line-color': palette.ridersLine,
+    'line-width': ridersWidth(),
+    'line-offset': ridersOffset,
+  } }, label)
   map.addLayer({ id: 'bus-express', type: 'line', source: 'bus', layout: { 'line-join': 'round' }, paint: { 'line-dasharray': [2.2, 1.1] } }, label)
   map.addLayer({ id: 'bus', type: 'line', source: 'bus', layout: { 'line-cap': 'round', 'line-join': 'round' } }, label)
   map.addLayer({ id: 'bus-arrows', type: 'symbol', source: 'bus', minzoom: 14, layout: {
@@ -165,7 +177,7 @@ export function BusMap({ data, stops, county, view, colorBy, show, mode, palette
     // The nearest line to the pointer, searching outward
     const find = ({ x, y }: maplibregl.Point, reach: number[]): Pick<Picked, 'kind' | 'id'> | null => {
       if (!map.getLayer('bus')) return null
-      const layers = map.getLayer('stops') ? ['stops', ...LINES] : LINES
+      const layers = [...map.getLayer('stops') ? ['stops'] : [], ...LINES, 'riders']
       for (const r of reach) {
         const hits = map.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers })
         const hit = hits.find(h => h.layer.id === 'stops') ?? hits[0]
@@ -264,6 +276,7 @@ export function BusMap({ data, stops, county, view, colorBy, show, mode, palette
               meta={data.metadata}
               view={view}
               palette={palette}
+              show={show}
               pinned={picked.pinned}
               onClose={close}
             />

@@ -13,6 +13,8 @@ export interface Palette {
   feeds: { vehicles: string, trips: string, alerts: string }
   /** Ridership circles */
   riders: string
+  /** Riders on board, along streets: a lighter shade of `riders`, so the circles stand out on top */
+  ridersLine: string
   /** `SPEEDS` (`replay.ts`), slowest first, then parked */
   speeds: readonly [string, string, string, string, string]
   hover: string
@@ -39,6 +41,7 @@ export const PALETTES: Record<Mode, Palette> = {
     rare: '#a9a9a6',
     feeds: { vehicles: '#257de0', trips: '#00b894', alerts: '#f47230' },
     riders: '#1f6fd1',
+    ridersLine: '#8dbcec',
     speeds: ['#c22f12', '#d98a1f', '#4f9ad6', '#1b55b3', '#8d8f99'],
     hover: '#ffc400',
     fade: '#f2f3f0',
@@ -56,6 +59,7 @@ export const PALETTES: Record<Mode, Palette> = {
     rare: '#6f7285',
     feeds: { vehicles: '#3987e5', trips: '#0fa588', alerts: '#e06a2c' },
     riders: '#5cb6ff',
+    ridersLine: '#2a65a8',
     speeds: ['#ff6b4a', '#ffc266', '#86c5ff', '#3d8bff', '#9a9fb8'],
     hover: '#ffc400',
     fade: '#1a1a2e',

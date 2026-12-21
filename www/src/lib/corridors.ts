@@ -14,6 +14,16 @@ export interface RouteCounts {
   [count: string]: string | number
 }
 
+/** One route's share of a segment's riders on board */
+export interface RiderRoute {
+  route: string
+  riders: number
+  /** Buses a weekday, in April 2025 */
+  trips: number
+  /** The route passes through Jersey City, and riders riding straight through weren't counted */
+  at_least?: true
+}
+
 export interface SegmentProps {
   street: string | null
   from: string | null
@@ -24,6 +34,13 @@ export interface SegmentProps {
   /** The same street's other direction, by feature id */
   opp: number | null
   routes: RouteCounts[]
+  /** Average weekday riders on board, all day, from Jersey City's April 2025 stop counts (`corridors.py riders`). Only on segments those counts cover */
+  riders?: number
+  /** `riders` misses some route's riders riding straight through Jersey City, so it's a lower bound */
+  riders_at_least?: boolean
+  riders_routes?: RiderRoute[]
+  /** Routes here in April 2025 whose riders weren't counted: a few of the buses, at most */
+  riders_uncounted?: string[]
   /** `{period}_{measure}[_s]`: see `measure` */
   [key: string]: unknown
 }
@@ -38,6 +55,8 @@ export interface CorridorsMeta {
   periods: Record<Period, PeriodMeta>
   near_stop_m: number
   frequent_min: number
+  /** Where `riders` comes from; absent if `corridors.py riders` hasn't run */
+  riders?: { source: string, schedule: string, service_day: string, routes: string[], uncounted_stops: string[], units: string }
 }
 
 export type Corridors = Omit<FeatureCollection<LineString, SegmentProps>, 'features'> & { features: Segment[], metadata: CorridorsMeta }

@@ -20,6 +20,7 @@ const showParam = codeParam<Show>('buses', [['buses', 'b'], ['riders', 'r'], ['b
 const viewParam = llzParam({ default: countyView() })
 
 const STREETS_SHOWN = 25
+const METHOD = 'https://github.com/hudcostreets/njt/blob/main/ridership/README.md#riders-on-board-street-by-street-jersey-city'
 
 function Swatch({ color, width, dashed }: { color: string, width: number, dashed?: boolean }) {
   return (
@@ -32,7 +33,13 @@ function Swatch({ color, width, dashed }: { color: string, width: number, dashed
 function Key({ colorBy, palette, stopping, show }: { colorBy: ColorBy, palette: Palette, stopping: boolean, show: Show }) {
   return <>
     {show !== 'buses' && (
-      <div className="map-key"><ul><li><span className="dot" />Riders getting on and off on a weekday, by stop: bigger circle, more riders. <b>Jersey City only.</b></li></ul></div>
+      <div className="map-key">
+        <ul>
+          {show === 'riders' && <li><Swatch color={palette.ridersLine} width={6} />Riders on board, each direction: wider line, more riders</li>}
+          <li><span className="dot" />Riders getting on and off, by stop: bigger circle, more riders</li>
+          <li><b>Jersey City only</b></li>
+        </ul>
+      </div>
     )}
     {show !== 'riders' && <div className="map-key">
       <b>{colorBy === 'mix' ? 'Where routes share a street' : 'A bus every… (each direction)'}</b>
@@ -111,7 +118,7 @@ function Loaded({ data, county }: { data: Corridors, county: NonNullable<ReturnT
       <h1>{show === 'riders' ? 'Where people ride' : 'How often the bus comes'}</h1>
       <p className="chart-subtitle">
         {show === 'riders'
-          ? 'Jersey City, NJ TRANSIT riders getting on and off at each stop on an average weekday, April 2025'
+          ? 'Jersey City, NJ TRANSIT riders on an average weekday, April 2025: on board along each street, and getting on and off at each stop'
           : <>Hudson County, all NJ TRANSIT routes on a street combined: {when} ({hours(meta.periods[period])})</>}
       </p>
       <div className="map-controls">
@@ -225,6 +232,11 @@ function Loaded({ data, county }: { data: Corridors, county: NonNullable<ReturnT
       <p>
         <b>Riders</b> come from a spreadsheet NJ TRANSIT released under New Jersey&rsquo;s public-records law: average daily ons and offs at
         613 Jersey City stops on 24 routes. Someone who rides one bus counts twice, once getting on and once getting off.
+      </p>
+      <p>
+        <b>Riders on board</b> add up each route&rsquo;s ons and offs, stop by stop, in the order its buses ran in April 2025. Where a route passes
+        through the city, riders who stay on all the way through weren&rsquo;t counted, so its streets show at least that many. Routes have changed
+        since, so some streets with riders have no buses today, and some new routes have no riders yet. <a href={METHOD}>How it&rsquo;s done, and the checks</a>.
       </p>
       <p>
         <b>These are scheduled buses, not buses that ran.</b> Jitneys and other private carriers aren&rsquo;t in NJ TRANSIT&rsquo;s data, so streets they

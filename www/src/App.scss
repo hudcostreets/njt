@@ -336,6 +336,7 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
     td:first-child { font-weight: 600; padding-right: 0.5rem; white-space: nowrap; }
     th.num, td.num { text-align: right; padding-left: 0.5rem; }
   }
+  .riders { margin-top: 0.6rem; border-top: 2px solid var(--border); }
 }
 .streets {
   width: 100%;
