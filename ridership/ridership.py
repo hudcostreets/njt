@@ -20,7 +20,7 @@ from hashlib import sha256
 from io import TextIOWrapper
 from pathlib import Path
 from subprocess import run
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 from click import Choice, group, option
@@ -45,6 +45,11 @@ FILES = {
     "route-stop-2019-04-saturday.pdf": ("1HGZrcGcdWvOZNbcEHQwiwYVVlf6eLkxb", "95d654a042640c12a99389abea2a677ed77e94b612fa21e0f7ceaa5475f21ad6"),
     "route-stop-2019-04-sunday.pdf": ("1pKuJHuLriA7qj8nkxTV9nQ1d7A8eDaN0", "ae1a92a4069d10213c339a7a329baa1b04ffa950e5eb94da5f26089bef33df41"),
     "route-stop-2019-04-weekday.pdf": ("1QtKjIGsc1MaywDhORMZx_2Qn7DBiCNY3", "44f67aa9e208ca118afa3da3677585415c9ffc7b85caaa7a1f2935b1eced5678"),
+}
+
+# The public bus schedule in force when the Jersey City counts were taken, as the Wayback Machine saved it. `corridors.py riders` spreads the counts over its trips: local name (under `tmp/gtfs/`) → (URL, sha256)
+SCHEDULES = {
+    "bus_data-2025-04-06.zip": ("https://web.archive.org/web/20250406120428id_/https://content.njtransit.com/sites/default/files/developers-resources/bus_data.zip", "0c12d0ced28bc1066cc272e1c0af8aec6fd007c1be6607cf7ab564a8c2c5fb53"),
 }
 
 DAYS = {"wk": "weekday", "sat": "saturday", "sun": "sunday"}
@@ -275,14 +280,16 @@ def cli() -> None:
 
 
 @cli.command()
+@option('-g', '--gtfs', default=ROOT / "tmp/gtfs", type=Path, help="Directory for the old schedule `corridors.py riders` uses")
 @option('-s', '--src', default=DEFAULT_SRC, type=Path, help="Directory for the source files")
-def fetch(src: Path) -> None:
-    """Download the source files from HCCS's public Drive folder, and check that they haven't changed."""
-    src.mkdir(parents=True, exist_ok=True)
-    for name, (file_id, digest) in FILES.items():
-        path = src / name
+def fetch(gtfs: Path, src: Path) -> None:
+    """Download the source files from HCCS's public Drive folder, and the schedule they were counted under from the Wayback Machine, and check that none has changed."""
+    wanted = [(src / name, f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t", digest) for name, (file_id, digest) in FILES.items()]
+    wanted += [(gtfs / name, url, digest) for name, (url, digest) in SCHEDULES.items()]
+    for path, url, digest in wanted:
+        path.parent.mkdir(parents=True, exist_ok=True)
         if not path.exists():
-            with urlopen(f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t") as r:
+            with urlopen(Request(url, headers={"User-Agent": "njt-ridership"})) as r:
                 path.write_bytes(r.read())
         actual = sha256(path.read_bytes()).hexdigest()
         if actual != digest:

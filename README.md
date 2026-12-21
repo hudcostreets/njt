@@ -99,6 +99,7 @@ Received but not in Drive yet: FY25 fare recovery + ridership (bus and light rai
 [`corridors/`](corridors) combines every NJT route on each Hudson County street into one headway, by direction and time of day, from the G2 schedule. It's the evidence layer for proposing a BRT network, and what the [site](#site)'s map draws.
 - The site's [`/routes`](https://njt.hccs.dev/routes) draws the same segments as one line per route, side by side where routes share a street, as a subway map does (`www/src/lib/routeMap.ts`).
 - `corridors.py build` regenerates `corridors.geojson`; `corridors.py top` ranks streets; `spot_check.sql` counts buses independently from the raw schedule.
+- `corridors.py riders` adds riders on board to Jersey City's segments, from the 2025 stop counts ([method and checks](ridership/README.md#riders-on-board-street-by-street-jersey-city)).
 - It shows scheduled service, not buses that actually ran, and only NJT's routes.
 
 ## Ridership

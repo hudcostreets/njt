@@ -12,6 +12,8 @@ Method ("virtual screenlines"):
 3. Every `STEP_M` along that network, put a gate across the street (`TOLERANCE_M` to each side), and find every shape that crosses it in the same direction.
 4. Runs of gates crossed by the same shapes become one segment, measured at a gate in the middle of the run.
 5. Match each trip's stops to its shape, interpolate the time it crosses the gate, and count crossings by period.
+
+`riders` then adds Jersey City's weekday riders on board to the segments, from stop counts (see `../ridership/README.md`).
 """
 import json
 import re
@@ -91,10 +93,13 @@ STREETS = {
 
 
 def read_gtfs(path: Path, *names: str) -> dict[str, pl.DataFrame]:
-    """Read GTFS tables with every column as a string."""
+    """Read GTFS tables with every column as a string. A missing `calendar.txt` (NJT's public feed has only `calendar_dates.txt`) reads as empty."""
     with ZipFile(path) as z:
+        listed = set(z.namelist())
         return {
             name: pl.read_csv(BytesIO(z.read(f"{name}.txt")), infer_schema=False)
+            if name != "calendar" or "calendar.txt" in listed
+            else pl.DataFrame(schema={k: pl.Utf8 for k in ("service_id", *DAYS, "start_date", "end_date")})
             for name in names
         }
 
@@ -568,6 +573,262 @@ def load_boundary(path: Path) -> Polygon:
     return Polygon(to_xy(*np.array(geom.exterior.coords).T))
 
 
+# Riders on board (`riders`): Jersey City's April 2025 ons and offs, laid along the schedule that was running then
+DEFAULT_RIDERSHIP = HERE.parent / "ridership/stops.geojson"
+DEFAULT_RIDERS_GTFS = HERE.parent / "tmp/gtfs/bus_data-2025-04-06.zip"  # `ridership.py fetch` downloads it
+RIDERS_SOURCE = "jc-2025-04"
+RIDERS_DAY = date(2025, 4, 9)  # a Wednesday early in the April 2025 pick, with the usual weekday service
+ALLOCATION_ROUNDS = 100
+ALLOCATION_PRIOR = 0.1         # riders per trip a pattern is assumed to carry, so that empty ones still get a share of offs
+# `riders` stops with an error past both of these, for a route-direction's riders still on board at a terminus in Jersey City, or below zero anywhere. Small routes' counts are noisy: route 14, with 244 ons one way, ends with 48 on board
+MAX_MISMATCH_SHARE = 0.15      # of its ons in Jersey City
+MAX_MISMATCH = 50              # riders
+MIN_COUNTED_SHARE = 0.9        # a segment gets riders only if the counted routes run this share of the buses crossing it
+
+
+@dataclass
+class Profile:
+    """One stop pattern's average weekday ons and offs at each stop (Jersey City's only), and so the riders on board between stops."""
+    pattern: Pattern
+    direction: str
+    codes: list[str]
+    counted: np.ndarray        # per stop: in Jersey City, so its counts are known (zero if it has no row)
+    on: np.ndarray
+    off: np.ndarray
+    # Riders on board when the bus reaches the first Jersey City stop. `none`: it starts there. `exact`: it ends in Jersey City, so this is what empties it. `at least`: it passes through, and the riders it carries straight through are never counted, so this is only the least that keeps the load from going negative
+    inflow: float = 0.0
+    inflow_kind: str = "none"
+
+    @property
+    def trips(self) -> int:
+        return len(self.pattern.trip_ids)
+
+    @property
+    def first(self) -> int:
+        return int(np.flatnonzero(self.counted)[0])
+
+    @property
+    def last(self) -> int:
+        return int(np.flatnonzero(self.counted)[-1])
+
+    def loads(self) -> np.ndarray:
+        """Riders on board after each stop: entry k is the link from stop k to stop k + 1."""
+        return self.inflow + np.cumsum(self.on - self.off)
+
+    def known(self) -> range:
+        """Links whose load is known: from the one entering Jersey City to the one leaving it. Riders get on and off outside it uncounted."""
+        return range(max(self.first - 1, 0), min(self.last, len(self.codes) - 2) + 1)
+
+    def set_inflow(self) -> None:
+        self.inflow = 0.0
+        running = self.loads()
+        if self.first == 0:
+            self.inflow_kind = "none"
+        elif self.last == len(self.codes) - 1:
+            self.inflow, self.inflow_kind = max(-float(running[-1]), 0.0), "exact"
+        else:
+            self.inflow, self.inflow_kind = max(-float(running[self.first:self.last + 1].min()), 0.0), "at least"
+
+
+def read_counts(path: Path) -> tuple[dict[tuple[str, str], tuple[int, int]], set[str]]:
+    """Average weekday `(ons, offs)` by `(route, stop_code)`, and every stop code the Jersey City release lists."""
+    doc = json.loads(path.read_text())
+    counts = {}
+    codes = set(doc["meta"]["sources"][RIDERS_SOURCE]["listed_without_ridership"])
+    for f in doc["features"]:
+        p = f["properties"]
+        if p["source"] != RIDERS_SOURCE:
+            continue
+        codes.add(p["stop_code"])
+        for r in p["routes"]:
+            if r.get("wk"):
+                counts[(r["route"], p["stop_code"])] = tuple(r["wk"])
+    return counts, codes
+
+
+def load_profiles(
+    gtfs_path: Path,
+    day: date,
+    counts: dict[tuple[str, str], tuple[int, int]],
+    jc_codes: set[str],
+    bounds: tuple[float, float, float, float],
+) -> tuple[list[Profile], dict[str, Path2D], dict[str, Counter], list[str]]:
+    """Stop patterns of the counted routes running on `day`; the shapes of every bus trip that day within `bounds` (lon/lat), with the trips per route on each; and any stop between two Jersey City stops that the counts don't list."""
+    gtfs = read_gtfs(gtfs_path, "routes", "trips", "calendar", "calendar_dates", "stops", "stop_times", "shapes")
+    routes = {r for r, _ in counts}
+    names = gtfs["routes"].select("route_id", pl.col("route_short_name").alias("route"))
+    # `route_id` is NJT's internal number in the public feed: patterns are keyed by the name riders know, as the counts are
+    every = (
+        bus_trips(gtfs)
+        .filter(pl.col("service_id").is_in(list(services_on(gtfs["calendar"], gtfs["calendar_dates"], day))))
+        .join(names, on="route_id")
+        .drop("route_id")
+        .rename({"route": "route_id"})
+    )
+    trips = every.filter(pl.col("route_id").is_in(list(routes)))
+    missing = routes - set(trips["route_id"])
+    if missing:
+        raise ValueError(f"Counted routes with no trips on {day}: {sorted(missing)}")
+    x0, y0, x1, y1 = bounds
+    pts = (
+        gtfs["shapes"]
+        .join(every.select("shape_id").unique(), on="shape_id", how="semi")
+        .with_columns(pl.col("shape_pt_lat", "shape_pt_lon").cast(pl.Float64), pl.col("shape_pt_sequence").cast(pl.Int32))
+        .filter(pl.col("shape_id").is_in(list(set(trips["shape_id"]))) | (pl.col("shape_pt_lon").is_between(x0, x1) & pl.col("shape_pt_lat").is_between(y0, y1)).any().over("shape_id"))
+        .sort("shape_id", "shape_pt_sequence")
+    )
+    paths = {
+        shape_id: Path2D.of(to_xy(g["shape_pt_lon"].to_numpy(), g["shape_pt_lat"].to_numpy()))
+        for (shape_id,), g in pts.group_by("shape_id", maintain_order=True)
+    }
+    shape_routes: dict[str, Counter] = defaultdict(Counter)
+    for shape_id, route in every.filter(pl.col("shape_id").is_in(list(paths))).select("shape_id", "route_id").iter_rows():
+        shape_routes[shape_id][route] += 1
+    code = dict(zip(gtfs["stops"]["stop_id"], gtfs["stops"]["stop_code"]))
+    direction = dict(zip(trips["trip_id"], trips["direction_id"]))
+    profiles, holes = [], set()
+    for p in load_patterns(gtfs, trips, paths):
+        codes = [code[s] for s in p.stops]
+        listed = np.array([c in jc_codes for c in codes])
+        if not listed.any():
+            continue
+        a, b = np.flatnonzero(listed)[[0, -1]]
+        holes |= {c for c in codes[a:b + 1] if c not in jc_codes}
+        counted = listed.copy()
+        counted[a:b + 1] = True
+        dirs = {direction[t] for t in p.trip_ids}
+        if len(dirs) != 1:
+            raise ValueError(f"Route {p.route}, shape {p.shape_id}: trips in both directions share a stop pattern")
+        profiles.append(Profile(pattern=p, direction=dirs.pop(), codes=codes, counted=counted, on=np.zeros(len(codes)), off=np.zeros(len(codes))))
+    served = {(p.pattern.route, c) for p in profiles for c in p.codes}
+    unserved = sorted(k for k in counts if k not in served)
+    if unserved:
+        raise ValueError(f"Counts at stops their route doesn't serve on {day}: {unserved[:10]}{' …' if len(unserved) > 10 else ''}")
+    err(f"{trips.height} trips on {len(routes)} counted routes on {day}, in {len(profiles)} stop patterns that reach Jersey City")
+    return profiles, paths, shape_routes, sorted(holes)
+
+
+def allocate(profiles: list[Profile], counts: dict[tuple[str, str], tuple[int, int]]) -> None:
+    """Split each stop's ons and offs (counted per route, not per pattern or direction) among the patterns that stop there.
+
+    Ons go by departures: to patterns that don't end at the stop, in proportion to their trips. Offs go by riders arriving: to patterns that don't start there, in proportion to the load each brings, which depends on how offs were split upstream, so the split is repeated until it settles."""
+    departing: dict[tuple[str, str], float] = defaultdict(float)
+    for p in profiles:
+        for c in p.codes[:-1]:
+            departing[(p.pattern.route, c)] += p.trips
+    for p in profiles:
+        for i, c in enumerate(p.codes[:-1]):
+            if p.counted[i]:
+                p.on[i] = counts.get((p.pattern.route, c), (0, 0))[0] * p.trips / departing[(p.pattern.route, c)]
+    for _ in range(ALLOCATION_ROUNDS):
+        for p in profiles:
+            p.set_inflow()
+        arriving: dict[tuple[str, str], float] = defaultdict(float)
+        weights = []
+        for p in profiles:
+            before = np.concatenate([[p.inflow], p.loads()[:-1]])
+            w = np.maximum(before, 0) + ALLOCATION_PRIOR * p.trips
+            w[0] = 0  # nobody gets off where the bus starts
+            weights.append(w)
+            for i, c in enumerate(p.codes):
+                arriving[(p.pattern.route, c)] += w[i]
+        change = 0.0
+        for p, w in zip(profiles, weights):
+            off = np.array([
+                counts.get((p.pattern.route, c), (0, 0))[1] * w[i] / arriving[(p.pattern.route, c)] if p.counted[i] and w[i] else 0.0
+                for i, c in enumerate(p.codes)
+            ])
+            change = max(change, float(np.abs(off - p.off).max()))
+            p.off = off
+        if change < 0.01:
+            break
+    for p in profiles:
+        p.set_inflow()
+
+
+def check_profiles(profiles: list[Profile]) -> list[dict]:
+    """One row per route and direction, with the checks `riders` reports and enforces."""
+    rows = []
+    groups: dict[tuple[str, str], list[Profile]] = defaultdict(list)
+    for p in profiles:
+        groups[(p.pattern.route, p.direction)].append(p)
+    for (route, d), ps in sorted(groups.items(), key=lambda kv: (route_key(kv[0][0]), kv[0][1])):
+        ons = sum(float(p.on.sum()) for p in ps)
+        offs = sum(float(p.off.sum()) for p in ps)
+        ends_in = [p for p in ps if p.last == len(p.codes) - 1]
+        ends_out = [p for p in ps if p.last < len(p.codes) - 1]
+        lowest = min(float(p.loads()[list(p.known())].min()) for p in ps)
+        main = max(ps, key=lambda p: p.trips)
+        rows.append(dict(
+            route=route,
+            dir=d,
+            to=tidy(re.sub(rf"^{route}[A-Z]* ", "", Counter(main.pattern.headsigns).most_common(1)[0][0]).split("-Exact")[0]),
+            patterns=len(ps),
+            trips=sum(p.trips for p in ps),
+            ons=round(ons),
+            offs=round(offs),
+            carried_in=round(sum(p.inflow for p in ps)),
+            carried_in_kind="/".join(sorted({p.inflow_kind for p in ps if p.inflow_kind != "none"})) or "-",
+            carried_out=round(sum(float(p.loads()[p.last]) for p in ends_out)),
+            left_on=round(sum(float(p.loads()[-1]) for p in ends_in)),
+            lowest=round(lowest),
+        ))
+    return rows
+
+
+def segment_riders(
+    features: list[dict],
+    profiles: list[Profile],
+    paths: dict[str, Path2D],
+    shape_routes: dict[str, Counter],
+) -> int:
+    """Add weekday riders on board to each segment that the counts cover, from the patterns crossing its gate. Returns how many got them.
+
+    A segment is covered if every counted bus crossing it is on a stretch whose load is known (in Jersey City, or between its last stop there and the next one outside), and the counted routes run most of the buses crossing it that day: past the city line, a known stretch can share the street with many routes that weren't counted, such as the Lincoln Tunnel's. Both tests use the schedule the counts were taken under, not `build`'s, whose routes may differ."""
+    counted = {p.pattern.route for p in profiles}
+    gates = np.array([f["properties"]["gate"] for f in features])
+    bearing = np.radians([f["properties"]["bearing"] for f in features])
+    net = Network(xy=list(to_xy(gates[:, 0], gates[:, 1])[:, None, :]), heading=list(np.column_stack([np.sin(bearing), np.cos(bearing)])[:, None, :]))
+    by_shape: dict[str, list[Profile]] = defaultdict(list)
+    for p in profiles:
+        by_shape[p.pattern.shape_id].append(p)
+    covered = 0
+    for f, (crossings,) in zip(features, cross_gates(net, paths)):
+        per_route: dict[str, list] = {}
+        unknown = 0
+        buses: Counter = Counter()
+        for shape_id, s in crossings.items():
+            buses.update(shape_routes[shape_id])
+            for p in by_shape.get(shape_id, []):
+                stop_s = p.pattern.stop_s
+                if not stop_s[0] - OFF_END_M <= s <= stop_s[-1] + OFF_END_M:
+                    continue
+                link = int(np.clip(np.searchsorted(stop_s, s), 1, len(stop_s) - 1)) - 1
+                if link not in p.known():
+                    unknown += p.trips
+                    continue
+                r = per_route.setdefault(p.pattern.route, [0.0, False, 0])
+                r[0] += max(float(p.loads()[link]), 0.0)  # a negative load is a counting mismatch, which `check_profiles` reports
+                r[1] |= p.inflow_kind == "at least"
+                r[2] += p.trips
+        props = f["properties"]
+        for k in ("riders", "riders_at_least", "riders_routes", "riders_uncounted"):
+            props.pop(k, None)
+        uncounted = {r: n for r, n in buses.items() if r not in counted}
+        if not per_route or unknown or sum(uncounted.values()) > (1 - MIN_COUNTED_SHARE) * sum(buses.values()):
+            continue
+        covered += 1
+        props["riders"] = round(sum(r[0] for r in per_route.values()))
+        props["riders_at_least"] = any(r[1] for r in per_route.values())
+        props["riders_routes"] = [
+            dict(route=route, riders=round(n), trips=trips, **({"at_least": True} if least else {}))
+            for route, (n, least, trips) in sorted(per_route.items(), key=lambda kv: -kv[1][0])
+        ]
+        if uncounted:
+            props["riders_uncounted"] = sorted(uncounted, key=route_key)
+    return covered
+
+
 @group()
 def cli() -> None:
     """Combined bus frequency on Hudson County streets, from NJ TRANSIT's static GTFS."""
@@ -721,6 +982,62 @@ def top(
     for p in sorted(best.values(), key=lambda p: -p[f"{period}_n{suffix}"])[:num]:
         routes = ", ".join(f"{r['route']} ({r[period + suffix]})" for r in sorted(p["routes"], key=lambda r: -r.get(period + suffix, 0)) if r.get(period + suffix))
         print(*(p[k] if p[k] is not None else "-" for k in ("id", "street", "dir", "from", "to", f"{period}_bph", f"{period}_bph_s", f"{period}_hw{suffix}", f"{period}_shw{suffix}", f"{period}_mix{suffix}")), routes, sep="\t")
+
+
+@cli.command()
+@option('-c', '--corridors', default=DEFAULT_OUT, type=Path, help="`build`'s output, which gets the riders added (in place, unless -o)")
+@option('-d', '--date', "day", default=f"{RIDERS_DAY}", type=date.fromisoformat, help="Service day whose trips the counts are spread over (YYYY-MM-DD)")
+@option('-g', '--gtfs', "gtfs_path", default=DEFAULT_RIDERS_GTFS, type=Path, help="Static GTFS zip in force when the counts were taken: its stop codes must match theirs")
+@option('-o', '--out', type=Path, help="GeoJSON to write; default: the -c file")
+@option('-r', '--ridership', default=DEFAULT_RIDERSHIP, type=Path, help="`ridership.py build`'s stop-level output")
+def riders(
+    corridors: Path,
+    day: date,
+    gtfs_path: Path,
+    out: Path | None,
+    ridership: Path,
+) -> None:
+    """Add weekday riders on board to each Jersey City segment, from the April 2025 ons and offs, and check that they add up.
+
+    Each route's riders on board, stop to stop, are a running total of its ons minus offs. Prints one row per route and direction (TSV) with the checks."""
+    counts, jc_codes = read_counts(ridership)
+    collection = json.loads(corridors.read_text())
+    gates = np.array([f["properties"]["gate"] for f in collection["features"]])
+    bounds = (*(gates.min(axis=0) - 0.01), *(gates.max(axis=0) + 0.01))
+    profiles, paths, shape_routes, holes = load_profiles(gtfs_path, day, counts, jc_codes, bounds)
+    if holes:
+        err(f"Stops between Jersey City stops that the counts don't list, taken as having no riders: {', '.join(holes)}")
+    allocate(profiles, counts)
+
+    rows = check_profiles(profiles)
+    print(*rows[0], sep="\t")
+    for r in rows:
+        print(*r.values(), sep="\t")
+    bad = [
+        f"{r['route']} to {r['to']}: {why}"
+        for r in rows
+        for why in (
+            f"{r['left_on']} riders still on board at its end, of {r['ons']} ons" if abs(r["left_on"]) > max(MAX_MISMATCH_SHARE * r["ons"], MAX_MISMATCH) else None,
+            f"{-r['lowest']} riders below zero, of {r['ons']} ons" if -r["lowest"] > max(MAX_MISMATCH_SHARE * r["ons"], MAX_MISMATCH) else None,
+        )
+        if why
+    ]
+    if bad:
+        raise ValueError("Counts don't add up:\n  " + "\n  ".join(bad))
+
+    covered = segment_riders(collection["features"], profiles, paths, shape_routes)
+    with ZipFile(gtfs_path) as z:
+        version = max(i.date_time for i in z.infolist())
+    collection["metadata"]["riders"] = {
+        "source": "Jersey City Stop Activity, April 2025 pick (OPRA): average weekday ons and offs by route and stop",
+        "schedule": f"NJ TRANSIT public bus GTFS, files dated {datetime(*version):%Y-%m-%d}",
+        "service_day": f"{day}",
+        "routes": sorted({r for r, _ in counts}, key=route_key),
+        "uncounted_stops": holes,
+        "units": "Average weekday riders on board, all day, summed over the counted routes. `riders_at_least`: some route passes through Jersey City, so its riders riding straight through are missing",
+    }
+    (out or corridors).write_text(json.dumps(collection, separators=(",", ":")) + "\n")
+    err(f"Riders on {covered} segments; wrote {out or corridors}")
 
 
 if __name__ == "__main__":
