@@ -77,7 +77,11 @@ function tuneBasemap(map: Map, mode: Mode): string | undefined {
 
   // The styles draw rail only from zoom 13 or 16, and faintly
   for (const { id } of layers.filter(l => l.id.startsWith('railway'))) map.setLayoutProperty(id, 'visibility', 'none')
-  const firstLabel = layers.find(l => l.type === 'symbol')?.id
+  // `dark` draws water names under its roads, which would put the data layers there too: raise every name above every
+  // line and fill. (One-way arrows are icons, and stay with their roads.)
+  const labels = layers.filter(l => l.type === 'symbol' && l.layout?.['text-field'] !== undefined)
+  for (const { id } of labels) map.moveLayer(id)
+  const firstLabel = labels[0]?.id
   const railWidth = (k: number): ExpressionSpecification => ['interpolate', ['exponential', 1.4], ['zoom'], 10, 1.1 * k, 13, 1.7 * k, 17, 4 * k]
   const common = { type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', filter: ['all', isRail, isMainline] as FilterSpecification } as const
   map.addLayer({ ...common, id: 'rail', paint: { 'line-color': rail, 'line-opacity': .9, 'line-width': railWidth(1) } }, firstLabel)
