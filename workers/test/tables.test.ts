@@ -8,8 +8,8 @@ import { type AlertSnapshot, alertsTable, type Table, TripTables } from '../lib/
 import { buildHour, type Obj, type Store, versionsAt } from '../tables/build';
 import { unbuilt } from '../tables/index';
 
-// Real snapshots, cut down to a few trips and alerts (`tmp/scripts/make_fixtures.py`), and what Google's protobuf
-// bindings make of them (`golden.json`, from `tmp/scripts/golden.py`)
+// Real snapshots, cut down to a few trips and alerts (`fixtures/cut_{trips,alerts}.py`), and what Google's protobuf
+// bindings make of them (`golden.json`, from `fixtures/golden.py`)
 const FIXTURES = new URL('./fixtures/', import.meta.url);
 const fixture = (name: string): Uint8Array => new Uint8Array(readFileSync(new URL(name, FIXTURES)));
 const TRIP_FILES = readdirSync(FIXTURES).filter((f) => f.startsWith('trips-')).sort();
