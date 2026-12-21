@@ -32,6 +32,8 @@ Any site or script can read these from `https://njt.hccs.dev`:
 | [`/api/files/get?path=…`](https://njt.hccs.dev/api/files/get?path=history/2026-12-19.json) | any file in the [raw archive](https://njt.hccs.dev/files), such as a schedule's `key` |
 | [`/api/tracks`](https://njt.hccs.dev/api/tracks), `/api/tracks/{date}/{hour}` | every bus's movement, by UTC hour ([format](workers/lib/tracks.ts)) |
 
+From Python's built-in `urllib`, send a `User-Agent` header of your own: Cloudflare turns away its default one (`Python-urllib/3.x`) with a 403. `requests`, `httpx`, curl and browsers work as they are.
+
 If you publish something from it, say that the data came from NJ TRANSIT, but not that NJ TRANSIT endorses it or that it's accurate or real-time (see its [terms][terms]).
 
 ## Sources
