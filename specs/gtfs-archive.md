@@ -1,6 +1,6 @@
 # Archiving NJT GTFS and GTFS-RT
 
-**Status:** Phase 1 ([`workers/`](../workers)) is live; the archive starts 2026-12-19 20:40 UTC. Of Phase 3, bus movement for the site's replay (`derived/tracks/`) is built; the rest of Phases 2-4 is not started.
+**Status:** Phase 1 ([`workers/`](../workers)) is live; the archive starts 2026-12-19 20:40 UTC. Of Phase 3, bus movement for the site's replay (`derived/tracks/`) is built, and hourly tables of trip updates and alerts (`njt-tables`, [Tables](#tables)) are built and tested but not yet deployed; the rest of Phases 2-4 is not started.
 
 ## Why
 
@@ -78,7 +78,7 @@ history/{YYYY-MM-DD}.json                      # per hour: minutes expected/capt
 state/...                                      # latest health snapshot, alert state, static-check state
 raw/{feed}/{YYYY-MM-DD}/{HH}.tar.zst           # (Phase 2) permanent hourly bundles of WAL objects (lossless)
 derived/tracks/v1/{YYYY-MM-DD}/{HH}.bin.gz      # bus movement, for the site's replay (rebuildable)
-derived/{table}/{YYYY-MM-DD}.parquet           # (Phase 3) rebuildable; candidates for public release
+derived/{table}/v1/{YYYY-MM-DD}/{HH}.parquet   # trips, stop_times, predictions, alerts (rebuildable; candidates for public release)
 ```
 
 The content hash in WAL names means two different payloads stamped with the same second can't overwrite each other (NJT's responses name a backend in `x-served-by`, so there may be several), while a rewrite of the same payload is harmless.
@@ -126,18 +126,47 @@ Three minutes past each hour, it turns the last hour's `vehicles` snapshots into
 
 This follows ctbk's ride animation ([`ride-animation.md`](https://github.com/hudcostreets/ctbk.dev/blob/main/specs/ride-animation.md)): time-sorted binary files with a lead-in, drawn by deck.gl's `TripsLayer`. The buses report where they are, so there are no routes to infer.
 
-### Compaction and derived tables: a Python CLI, scheduled daily
+### Tables: Worker `njt-tables`, hourly
 
-The CLI is `njt compact <date>` and `njt derive <date>`. A day of trips is several GB of WAL, too much for a Worker. Run it on Lambda with an EventBridge schedule, as awair does, rather than on a GHA schedule. Derived tables, one parquet file per service date:
+<a id="tables"></a>Eleven minutes past each hour, it turns the last hour's trip updates and alerts into four parquet files, `derived/{table}/v1/{YYYY-MM-DD}/{HH}.parquet` (UTC hour). The code is [`workers/lib/tables.ts`](../workers/lib/tables.ts) (the tables), [`lib/parquet.ts`](../workers/lib/parquet.ts) (writing them) and [`workers/tables/`](../workers/tables) (the Worker).
 
-| Table | Grain | Columns (sketch) |
+**Why a Worker, not the daily Python CLI on Lambda this section first planned:** trip updates turned out to fit in one, an hour at a time, which adds no cloud infrastructure.
+
+| | Snapshots | Tables | |
+|---|---|---|---|
+| Fri 2026-12-19, 4-5pm ET | 60, 179.5 MB (max 3.0 MB each) | 2.91 MB | 62× |
+| Sat 2026-12-20, whole UTC day | 1,440, 2,313 MB (11-144 MB an hour) | 33.0 MB | 70× |
+
+- Decoding is streaming, one snapshot at a time: ~37 MB/s in Node, so an hour of a Friday rush takes ~8 s of CPU (the Worker's limit is set to 300 s, as for `njt-tracks`). In local `workerd` (`wrangler dev --test-scheduled`) the whole hour took 8.2 s.
+- What it keeps is small: the Friday hour's tables need a 35 MB heap (they pass under a 48 MB cap), plus up to six snapshots in flight (≤18 MB). Workers have 128 MB.
+- At most three missed hours are built per run, within the last 7 days; hours with no trip snapshots are skipped. `trips` is written last, so its file marks an hour as done.
+- `cd workers && pnpm tables:local 2026-12-20T00 [2026-12-20T23]` builds the same files on a laptop from the public archive (`/api/files`), caching snapshots under `tmp/archive/` and writing `tmp/derived/`. The Worker's files match it row for row.
+
+**Format:** parquet, written by [hyparquet-writer] (pure JS, as in ctbk's compactor), snappy-compressed, row groups of 100k rows, with integer columns delta-encoded. Times are epoch seconds stored as INT32 with converted type `UINT_32` (good until 2106; INT64 would need `BigInt`s in JS). pyarrow, pandas, DuckDB and [hyparquet] all read them. Each file's key-value metadata has `hour`, `trip_snapshots` and `alert_snapshots`.
+
+| Table | One row per | Columns |
 |---|---|---|
-| `vehicles` | vehicle × vehicle timestamp (deduplicated) | `vehicle_ts`, `vehicle_id`, `trip_id`, `route_id`, `start_time`, `lat`, `lon`, `occupancy`, `feed_version` |
-| `stop_times` | trip × stop_sequence | `stop_id`, `sched_arr`/`sched_dep`, `last_pred_arr`/`last_pred_dep` (last value seen at or after passing), `first_seen`, `last_seen`, `n_obs` |
-| `trips` | trip × service date | `route_id`, `direction_id`, `start_time`, `schedule_relationship`, `first_seen`, `last_seen`, `canceled_first_seen` |
-| `alerts` | distinct alert content | `alert_id`, `route_ids`, `active_period`, `text`, `first_seen`, `last_seen` |
+| `trips` | trip × start date seen in the hour | `trip_id`, `start_date`, `route_id`, `vehicle`, `first_seen`, `last_seen`, `n_obs`, `canceled_first`, `canceled_last`, `rel`, `delay`, `feed_version` |
+| `stop_times` | trip × stop seen in the hour | `trip_id`, `start_date`, `stop_sequence`, `stop_id`, `rel`, `sched`, `time`, `dep_sched`, `dep_time`, `first_seen`, `last_seen`, `changed_at`, `n_obs` |
+| `predictions` | change to a stop's predicted time | `trip_id`, `start_date`, `stop_sequence`, `ts`, `time` |
+| `alerts` | alert (by ID and text) in effect during the hour | `alert_id`, `routes`, `stops`, `trips`, `active_start`, `active_end`, `periods`, `cause`, `effect`, `header`, `description`, `url`, `from`, `until` |
 
-Every row carries the `feed_version` that was in effect, so it joins to the right static snapshot. Analysis-ready datasets built from these (e.g. segment speeds) can be tracked with DVX if useful. ctbk kept its GBFS data outside DVX, and the raw archive should stay outside it here too.
+- **`trips`**: `rel` and `delay` are the last seen (`rel` 3 = `CANCELED`); `canceled_first`/`canceled_last` bound the snapshots that said it was cancelled. `vehicle` is the last label seen. A cancelled trip has no stops. NJT's trip descriptors have no `direction_id` or `start_time`; those come from the schedule.
+- **`stop_times`**: the last prediction made for each stop (`time`, and `sched` from the feed's own `scheduled_time`). Once a stop is passed NJT keeps listing it with its time frozen, so for a passed stop `time` is when the bus got there; `changed_at` is when it last moved. `rel` 2 (`NO_DATA`) stops have no times. `dep_*` are set only where the departure differs from the arrival, which so far is never. Sorted by trip, then stop sequence.
+- **`predictions`**: a row whenever a stop's predicted time first appears or changes, so a stop's rows trace its prediction converging on the real arrival. Snapshots repeat about two thirds of what they say (Friday's hour: 3.48M stop observations, 1.15M changes); the per-stop predictions are a model of NJT's, not schedule plus the trip's delay. Sorted by trip, stop sequence, then `ts`.
+- **`alerts`**: alerts are placed by when we polled them, because the feed's header time can be over an hour stale (the trip tables use the header time). `from` is when it first appeared, but not before the hour, and `until` is when a later poll first lacked it, or null if it lasted past the last poll of the hour. An ID whose text changes starts a new row. `routes`/`stops`/`trips` are comma-joined; NJT names only routes, and sets `cause` 1 and `effect` 8 (both "unknown") on every alert. The poller stores the feed only when it changes, so each hour also reads the last snapshot before it, up to 24 h back, to know what was already in effect.
+- **`feed_version`**: the latest G2 version stored (`static/bus-g2/`) at or before the trip's last sighting, else the earliest. A new version is stored up to an hour after NJT publishes it, so trips in that hour can carry the previous one.
+- **Spot checks** on Sat 2026-12-20 (UTC): 10 trips were cancelled, three of them on the 551. Trip `27048071`, the 2:20pm 551 from the PPA Bus Terminal in Philadelphia, was listed as cancelled from 1:50 to 3:54pm ET; alert 58705, from 1:30pm, said that departure "will not operate due to operator availability". Trip `26750089`'s prediction for its stop 18 (scheduled 3:01:44pm) moved from +3.5 min at 2:21pm to +16.2 min, and froze at 3:17:55pm when the bus got there.
+- An independent rebuild of the Friday hour with Google's protobuf bindings and pyarrow matches all three trip tables row for row (`tmp/scripts/verify_tables.py` on the branch that built this). The tests in [`workers/test/tables.test.ts`](../workers/test/tables.test.ts) use real snapshots cut down to three trips and four alerts, with expectations from the same bindings.
+
+Not built yet:
+- A `vehicles` table (positions with `occupancy_status`, deduplicated): positions are already compacted for the replay (`derived/tracks/`), but without occupancy.
+- Daily rollups by service date. An hour's files are small enough that readers can concatenate them; a trip that spans hours has a row in each.
+
+Analysis-ready datasets built from these (e.g. segment speeds) can be tracked with DVX if useful. ctbk kept its GBFS data outside DVX, and the raw archive should stay outside it here too.
+
+[hyparquet-writer]: https://github.com/hyparam/hyparquet-writer
+[hyparquet]: https://github.com/hyparam/hyparquet
 
 ### Monitoring
 
@@ -166,6 +195,7 @@ Every row carries the `feed_version` that was in effect, so it joins to the righ
 1. **Collector and static snapshots to R2, with health checks and alerts.** Done: live since 2026-12-19.
 2. **Compaction and WAL cleanup.** WAL can pile up safely for a while, so this can follow Phase 1 by a week or two.
 3. **Derived parquet and first analyses:**
+   - Hourly `trips`, `stop_times`, `predictions` and `alerts` tables ([Tables](#tables)): built, not yet deployed.
    - Speeds and bunching on Hudson corridors.
    - Cancellations by route and reason.
    - Occupancy by route and hour.
@@ -187,7 +217,7 @@ NJT's [developer terms][njt-terms] (undated; read 2026-12-19) allow this plan:
 ## Decisions
 
 - **Repo:** [hudcostreets/njt](https://github.com/hudcostreets/njt), public since 2026-12-20. The raw archive is readable through the [site](https://njt.hccs.dev/files); `state/` isn't.
-- **Scheduling:** Workers (and Lambda for heavy jobs), not GHA.
+- **Scheduling:** Workers, not GHA. Lambda was planned for heavy jobs, but an hour of trip updates fits a Worker ([Tables](#tables)).
 - **Sampling:** vehicles at every version; trips and alerts every minute to start.
 - **Alerts:** `#njtransit-data`.
 
@@ -198,5 +228,8 @@ NJT's [developer terms][njt-terms] (undated; read 2026-12-19) allow this plan:
    - G2 is a separate, rolling build: `20261218-1523-B` covers only 2026-12-18 to 2027-01-17, so it must be rebuilt at least monthly. How often it really changes, and whether `trip_id`s change with it, will show in the archive.
    - A check that finds nothing new costs almost nothing, so start hourly and slow down once the pattern is clear.
 2. **Bundles or permanent WAL:** ctbk kept per-minute JSON for a long time (about 780k objects), and now deletes it after 90 days. Bundles are about 4× smaller and leave fewer objects, but add a compaction step that can fail.
+3. **Do `trip_id`s survive a new G2 version?** `trips` records the version in effect, but joining to the schedule assumes a trip's ID means the same trip in it. The first version change will tell.
+4. **Daily rollups and a `vehicles` table** (occupancy, for "bus full" flags): wanted, not designed.
+
 [njt-terms]: https://developer.njtransit.com/terms/
 [tl-bus]: https://www.transit.land/feeds/f-dr5-nj~transit~bus

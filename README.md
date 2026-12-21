@@ -31,6 +31,7 @@ Any site or script can read these from `https://njt.hccs.dev`:
 | [`/api/health`](https://njt.hccs.dev/api/health) | the archive's health; `schedules` lists every schedule version saved, with its `key` |
 | [`/api/files/get?path=…`](https://njt.hccs.dev/api/files/get?path=history/2026-12-19.json) | any file in the [raw archive](https://njt.hccs.dev/files), such as a schedule's `key` |
 | [`/api/tracks`](https://njt.hccs.dev/api/tracks), `/api/tracks/{date}/{hour}` | every bus's movement, by UTC hour ([format](workers/lib/tracks.ts)) |
+| `/api/files/get?path=derived/{table}/v1/{date}/{HH}.parquet` | trips, stop predictions and alerts, by UTC hour ([columns](specs/gtfs-archive.md#tables)) |
 
 From Python's built-in `urllib`, send a `User-Agent` header of your own: Cloudflare turns away its default one (`Python-urllib/3.x`) with a 403. `requests`, `httpx`, curl and browsers work as they are.
 
@@ -71,6 +72,7 @@ Docs: [BUSDATA PDF][busdata-pdf], [bus GTFS(-RT) G2 PDF][bus-gtfsrt-pdf], [RailD
 - `njt-monitor` saves each new schedule version, totals each hour into `history/`, serves [`/health`][health], and posts problems to Slack.
 - `njt-fetch` makes the other two's NJT requests from the US.
 - `njt-tracks` turns each finished hour of vehicle positions into one small file of bus movement, for the site's replay.
+- `njt-tables` turns each finished hour of trip updates and alerts into parquet tables under `derived/` (about 70× smaller): each trip with its cancellation and delay, each stop's predictions as they changed, and each alert with when it appeared and went away ([columns](specs/gtfs-archive.md#tables)). `pnpm tables:local <hour> [<hour>]` (e.g. `2026-12-20T21`) builds the same files on a laptop from the public archive.
 
 Run `pnpm test` and `pnpm typecheck` there; `pnpm deploy:all` deploys them all. Their bucket and KV namespace are declared in [`infra/`](infra) (`cd infra && pulumi up`).
 

@@ -30,7 +30,7 @@ interface Env {
 
 const FILES_API = '/api/files'
 /** What `/files` shows. `state/` (the Workers' scratch) isn't listed. */
-const FILES_PREFIXES = ['wal/', 'static/', 'ticks/', 'heartbeat/', 'history/']
+const FILES_PREFIXES = ['wal/', 'static/', 'derived/', 'ticks/', 'heartbeat/', 'history/']
 const SITE_TITLE = 'NJT data'
 const HISTORY_DAYS = 14
 const ANY_SITE = { 'access-control-allow-origin': '*' }

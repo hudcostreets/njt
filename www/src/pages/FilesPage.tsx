@@ -19,6 +19,7 @@ export default function FilesPage() {
         <dl>
           <dt><code>wal/</code></dt><dd>Live feeds (<a href="https://gtfs.org/documentation/realtime/reference/">GTFS-realtime</a> protobuf): bus positions, trip updates, service alerts. Open one to see it as a table.</dd>
           <dt><code>static/</code></dt><dd>Schedules (<a href="https://gtfs.org/documentation/schedule/reference/">GTFS</a> zips), one per version</dd>
+          <dt><code>derived/</code></dt><dd>Hourly <a href="https://parquet.apache.org/">Parquet</a> tables built from <code>wal/</code>: each trip, each stop&rsquo;s predictions as they changed, and each alert (<a href="https://github.com/hudcostreets/njt/blob/main/specs/gtfs-archive.md#tables">columns</a>)</dd>
           <dt><code>ticks/</code>, <code>heartbeat/</code>, <code>history/</code></dt><dd>The archiver&rsquo;s own records: what each minute fetched, that it ran, and hourly totals</dd>
         </dl>
       </div>

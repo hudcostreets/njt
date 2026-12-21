@@ -258,7 +258,7 @@ interface AlertRow {
  * Alerts in effect during `[start, end)`. `snapshots` are in poll order, and must include the last one polled before
  * `start` if there is one: the poller only stores the feed when it changes, so that one says what was in effect at
  * `start`. An alert's `from` is when it first appeared (not before `start`), and `until` when a later snapshot
- * first lacked it, or 0 if it was still in the last one.
+ * first lacked it, or null if it was still in the last one.
  */
 export function alertsTable(snapshots: AlertSnapshot[], start: number, end: number): Table {
 	const rows = new Map<string, AlertRow>();
