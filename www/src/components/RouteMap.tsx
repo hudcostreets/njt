@@ -6,7 +6,8 @@ import type { LLZ } from 'use-prms'
 import { createMap } from '../lib/basemap'
 import { focusToZoom } from '../lib/focusToZoom'
 import type { Mode, Palette } from '../lib/palette'
-import { LABEL_PX, N_COLORS, TRUNK, ZOOMS, type RouteMapData } from '../lib/routeMap'
+import { ZOOM_SCALE } from '../lib/corridors'
+import { LABEL_PX, N_COLORS, TRUNK, ZOOMS, type PieceProps, type RouteMapData } from '../lib/routeMap'
 import { RouteCard } from './RouteCard'
 
 const { max, min } = Math
@@ -22,24 +23,30 @@ type Expr = ExpressionSpecification
 type NumberExpr = DataDrivenPropertyValueSpecification<number>
 const LINES = ['routes', 'routes-express']
 
+// Every route the same width: `ZOOMS`' widths, interpolated linearly
 const byZoom = (make: (z: typeof ZOOMS[number]) => unknown): Expr =>
   ['interpolate', ['linear'], ['zoom'], ...ZOOMS.flatMap(z => [z.zoom, make(z)])] as unknown as Expr
+// By riders: widths and offsets `routeMap` worked out at each of the frequency map's zooms, interpolated as it does
+const byScale = (make: (zoom: number) => unknown): Expr =>
+  ['interpolate', ['exponential', 1.4], ['zoom'], ...ZOOM_SCALE.flatMap(([zoom]) => [zoom, make(zoom)])] as unknown as Expr
 
 const lineWidth = ({ width }: Look, extra = 0): NumberExpr => width === 'riders'
-  ? byZoom(z => ['+', extra, ['max', .6, ['*', ['coalesce', ['get', 'riders'], 0], z.ridersPx]]])
+  ? byScale(zoom => ['+', extra, ['get', `rw${zoom}`]])
   : byZoom(z => ['+', extra, ['-', ['*', ['get', 'w'], z.width + z.gap], z.gap]])
 const lineOffset = ({ layout, width }: Look): NumberExpr => layout === 'overlap' ? 0
+  : width === 'riders' ? byScale(zoom => ['get', `ro${zoom}`]) : byZoom(z => ['*', ['get', 'u'], z.width + z.gap])
+type OffsetExpr = DataDrivenPropertyValueSpecification<[number, number]>
+const labelOffset = ({ layout, width }: Look): OffsetExpr => layout === 'overlap' ? ['literal', [0, 0]] as unknown as OffsetExpr
   : width === 'riders'
-    ? byZoom(z => ['+', ['*', ['coalesce', ['get', 'ru'], 0], z.ridersPx], ['*', ['coalesce', ['get', 'gi'], 0], z.gap]])
-    : byZoom(z => ['*', ['get', 'u'], z.width + z.gap])
-const labelOffset = ({ layout, width }: Look): DataDrivenPropertyValueSpecification<[number, number]> => layout === 'overlap'
-  ? ['literal', [0, 0]] as unknown as DataDrivenPropertyValueSpecification<[number, number]>
-  : byZoom(z => ['array', 'number', 2, ['get', `${width === 'riders' ? 'r' : 'o'}${z.zoom}`]]) as unknown as DataDrivenPropertyValueSpecification<[number, number]>
+    ? byScale(zoom => ['array', 'number', 2, ['get', `r${zoom}`]]) as unknown as OffsetExpr
+    : byZoom(z => ['array', 'number', 2, ['get', `o${z.zoom}`]]) as unknown as OffsetExpr
 
 /** A route's color, by its `color` slot (-1: the trunk) */
 const colorOf = (colors: readonly string[], trunk: string): Expr =>
   ['match', ['get', 'color'], ...Array.from({ length: N_COLORS }, (_, i) => [i, colors[i]]).flat(), trunk] as unknown as Expr
-const dimmed = (route: string | null, on: number, off: number): NumberExpr => route === null ? on : ['case', ['==', ['get', 'route'], route], on, off]
+const dimmed = (route: string | null, on: NumberExpr, off: number): NumberExpr => route === null ? on : ['case', ['==', ['get', 'route'], route], on, off] as NumberExpr
+// By riders, streets without counts are faded
+const shown = ({ width }: Look): NumberExpr => width === 'riders' ? ['case', ['get', 'counted'], 1, .4] as NumberExpr : 1
 
 function draw(map: maplibregl.Map, look: Look) {
   const { palette, route } = look
@@ -47,9 +54,9 @@ function draw(map: maplibregl.Map, look: Look) {
     map.setPaintProperty(id, 'line-width', lineWidth(look))
     map.setPaintProperty(id, 'line-offset', lineOffset(look))
     map.setPaintProperty(id, 'line-color', colorOf(palette.routes, palette.trunk))
-    map.setPaintProperty(id, 'line-opacity', dimmed(route, 1, .16))
-    // Overlapping, the thinnest last, so that it shows
-    map.setLayoutProperty(id, 'line-sort-key', look.width === 'riders' ? ['-', 0, ['coalesce', ['get', 'riders'], 0]] : ['get', 'w'])
+    map.setPaintProperty(id, 'line-opacity', dimmed(route, shown(look), .16))
+    // Overlapping, the thinnest on top, so that it shows
+    map.setLayoutProperty(id, 'line-sort-key', look.width === 'riders' ? ['-', 0, ['coalesce', ['get', 'riders'], 0]] : ['-', 0, ['get', 'w']])
   }
   map.setPaintProperty('routes-casing', 'line-width', lineWidth(look, 2))
   map.setPaintProperty('routes-casing', 'line-offset', lineOffset(look))
@@ -86,8 +93,11 @@ function addLayers(map: maplibregl.Map, data: RouteMapData, county: FeatureColle
   }, paint: { 'text-halo-width': 2.4 } })
 }
 
+/** The street under the pointer, as `RouteCard` describes it */
+export type Here = Pick<PieceProps, 'name' | 'counted' | 'riders' | 'atLeast'>
 /** What's under the pointer, or pinned by a click */
-interface Picked { route: string, point: { x: number, y: number }, pinned: boolean }
+interface Hovered { route: string, here: Here | null, point: { x: number, y: number } }
+interface Picked extends Hovered { pinned: boolean }
 
 export function RouteMap({ data, county, layout, width, mode, palette, llz, onMove, route, onRoute }: {
   data: RouteMapData
@@ -105,12 +115,12 @@ export function RouteMap({ data, county, layout, width, mode, palette, llz, onMo
   const container = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
-  const [hover, setHover] = useState<{ route: string, point: { x: number, y: number } } | null>(null)
+  const [hover, setHover] = useState<Hovered | null>(null)
   const [focused, setFocused] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
 
   const picked: Picked | null = route !== null && data.routes.has(route)
-    ? { route, point: hover?.route === route ? hover.point : { x: 16, y: 16 }, pinned: true }
+    ? { route, here: hover?.route === route ? hover.here : null, point: hover?.route === route ? hover.point : { x: 16, y: 16 }, pinned: true }
     : hover && { ...hover, pinned: false }
   const look = useMemo((): Look => ({ layout, width, palette, route: picked?.route ?? null }), [layout, width, palette, picked?.route])
   const latest = useRef({ look, mode, llz, onMove, onRoute, pinned: route !== null })
@@ -135,24 +145,29 @@ export function RouteMap({ data, county, layout, width, mode, palette, llz, onMo
     map.on('error', e => { if (!map.isStyleLoaded()) setFailed(e.error.message) })
     map.on('idle', () => setFailed(null))
 
-    const find = ({ x, y }: maplibregl.Point, reach: number[]): string | null => {
+    // The nearest route to the pointer, searching outward, and the street it's on (if the pointer is on its line)
+    const find = ({ x, y }: maplibregl.Point, reach: number[]): Omit<Hovered, 'point'> | null => {
       if (!map.getLayer('routes')) return null
       for (const r of reach) {
         const hits = map.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: [...LINES, 'route-labels'] })
-        if (hits.length) return String(hits[0].properties.route)
+        if (!hits.length) continue
+        const route = String(hits[0].properties.route)
+        const line = hits.find(h => h.layer.id !== 'route-labels' && h.properties.route === route)
+        const here = line ? line.properties as PieceProps : null
+        return { route, here: here && { name: here.name, counted: here.counted, riders: here.riders, atLeast: here.atLeast } }
       }
       return null
     }
     map.on('mousemove', e => {
       const hit = find(e.point, [1, 3, 6])
       map.getCanvas().style.cursor = hit ? 'pointer' : ''
-      setHover(hit === null ? null : { route: hit, point: e.point })
+      setHover(hit && { ...hit, point: e.point })
     })
     map.on('mouseout', () => setHover(null))
     map.on('click', e => {
       const hit = find(e.point, [1, 3, 6, 12])
-      if (hit !== null) setHover({ route: hit, point: e.point })
-      latest.current.onRoute(hit)
+      if (hit) setHover({ ...hit, point: e.point })
+      latest.current.onRoute(hit?.route ?? null)
     })
     const stopFocus = focusToZoom(map, container.current!.parentElement!, setFocused)
     return () => {
@@ -194,7 +209,7 @@ export function RouteMap({ data, county, layout, width, mode, palette, llz, onMo
       {failed && <p className="map-error" role="alert">The background map didn&rsquo;t load ({failed}).</p>}
       {picked && info && (
         <aside ref={card} className={`segment-card${picked.pinned ? ' pinned' : ''}`} aria-live="polite">
-          <RouteCard info={info} palette={palette} pinned={picked.pinned} onClose={() => onRoute(null)} trunk={picked.route === TRUNK} />
+          <RouteCard info={info} here={picked.here} width={width} palette={palette} pinned={picked.pinned} onClose={() => onRoute(null)} trunk={picked.route === TRUNK} />
         </aside>
       )}
     </div>

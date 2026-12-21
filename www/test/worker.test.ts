@@ -22,7 +22,7 @@ describe('link previews', () => {
     expect(['/', '/?t=md&p=r', '/routes?r=87', '/routes?p=x', '/replay?t=261219T1800', '/files', '/files/wal/trips/', '/health?p=c', '/brt?b=central&p=o'].map(meta)).toEqual([
       { title: 'How often the bus comes — NJT data', image: '/og/index.png?v=v1' },
       { title: 'Where people ride — NJT data', image: '/og/index.png?t=md&v=v1' },
-      { title: 'Every route, side by side — NJT data', image: '/og/index.png?v=v1' },
+      { title: 'Every bus route, one line each — NJT data', image: '/og/index.png?v=v1' },
       { title: 'About the route map — NJT data', image: '/og/index.png?v=v1' },
       { title: 'Watch the buses — NJT data', image: '/og/index.png?v=v1' },
       { title: 'Raw data — NJT data', image: '/og/index.png?v=v1' },

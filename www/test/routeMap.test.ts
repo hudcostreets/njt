@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Position } from 'geojson'
-import type { Corridors, RouteCounts, Segment } from '../src/lib/corridors'
+import type { Corridors, RouteCounts, Segment, SegmentProps } from '../src/lib/corridors'
 import { canonical, colorRoutes, routeMap, safePair, streets, TRUNK } from '../src/lib/routeMap'
 
 // About 85 m east-west and 111 m north-south per 0.001°
@@ -8,13 +8,19 @@ const LON = -74.05
 const LAT = 40.74
 const at = (dx: number, dy: number): Position => [LON + dx * .001, LAT + dy * .001]
 
-const seg = (id: number, coords: Position[], routes: string[], { opp = null, street = `St ${id}`, stops = true }: { opp?: number | null, street?: string, stops?: boolean } = {}): Segment => ({
+const seg = (
+  id: number,
+  coords: Position[],
+  routes: string[],
+  { opp = null, street = `St ${id}`, stops = true, ...rest }: { opp?: number | null, street?: string, stops?: boolean } & Partial<SegmentProps> = {},
+): Segment => ({
   type: 'Feature',
   id,
   geometry: { type: 'LineString', coordinates: coords },
   properties: {
     street, from: null, to: null, near: null, dir: '', in_county: true, opp, length_m: 300,
     routes: routes.map((route): RouteCounts => ({ route, to: `${route} terminal`, stops, am: 4 })),
+    ...rest,
   },
 })
 
@@ -83,19 +89,35 @@ describe('routeMap', () => {
     ])
   })
 
-  it('sizes lines by riders where known, summing both directions', () => {
+  it('sizes lines by riders where counted, summing both directions, and thin elsewhere', () => {
     const data = corridors([
-      seg(0, [at(0, 0), at(3, 0)], ['A', 'B'], { opp: 1 }),
-      seg(1, [at(3, 0), at(0, 0)], ['A', 'B'], { opp: 0 }),
+      // A two-way street with counts: B's riders one way, A's both ways (a lower bound the other way)
+      seg(0, [at(0, 0), at(3, 0)], ['A', 'B'], {
+        opp: 1, riders: 4000, riders_routes: [{ route: 'A', riders: 1000, trips: 50 }, { route: 'B', riders: 3000, trips: 80 }],
+      }),
+      seg(1, [at(3, 0), at(0, 0)], ['A', 'B'], {
+        opp: 0, riders: 500, riders_at_least: true, riders_routes: [{ route: 'A', riders: 500, trips: 50, at_least: true }, { route: 'B', riders: 0, trips: 80, at_least: true }],
+      }),
+      // Then A turns north and B south, on streets without counts
       seg(2, [at(3, 0), at(3, 4)], ['A']),
       seg(3, [at(3, 0), at(3, -4)], ['B']),
     ])
-    const riders = new Map([['0|A', 100], ['1|A', 50], ['0|B', 300]])
-    const m = routeMap(data, { ridersOf: (id, route) => riders.get(`${id}|${route}`) })
+    const m = routeMap(data)
+    const round = (x: number) => Math.round(x * 1000) / 1000
     expect(m.hasRiders).toBe(true)
-    expect(m.pieces.features.filter(f => f.properties.street === 0).map(({ properties: { route, riders, ru, gi } }) => ({ route, riders, ru, gi }))).toEqual([
-      { route: 'A', riders: 150, ru: -150, gi: -.5 },
-      { route: 'B', riders: 300, ru: 75, gi: .5 },
+    expect(m.pieces.features.map(({ properties: p }) => ({
+      route: p.route, street: p.street, counted: p.counted, riders: p.riders, atLeast: p.atLeast,
+      rw10: round(p.rw10), ro10: round(p.ro10), rw13: round(p.rw13), ro13: round(p.ro13),
+    }))).toEqual([
+      // At zoom 13, 500 riders a px: A 3 px, B 6 px, .8 px apart, centered on the street
+      { route: 'A', street: 0, counted: true, riders: 1500, atLeast: true, rw10: 1.65, ro10: -1.87, rw13: 3, ro13: -3.4 },
+      { route: 'B', street: 0, counted: true, riders: 3000, atLeast: true, rw10: 3.3, ro10: 1.045, rw13: 6, ro13: 1.9 },
+      { route: 'A', street: 2, counted: false, riders: undefined, atLeast: undefined, rw10: .825, ro10: 0, rw13: 1.5, ro13: 0 },
+      { route: 'B', street: 3, counted: false, riders: undefined, atLeast: undefined, rw10: .825, ro10: 0, rw13: 1.5, ro13: 0 },
+    ])
+    expect(['A', 'B'].map(r => m.routes.get(r)!.busiest)).toEqual([
+      { name: 'St 0', riders: 1500, atLeast: true },
+      { name: 'St 0', riders: 3000, atLeast: true },
     ])
   })
 })

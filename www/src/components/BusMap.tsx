@@ -3,7 +3,7 @@ import type * as maplibregl from 'maplibre-gl'
 import type { DataDrivenPropertyValueSpecification, ExpressionSpecification, FilterSpecification } from 'maplibre-gl'
 import type { FeatureCollection, Polygon } from 'geojson'
 import type { LLZ } from 'use-prms'
-import { BUCKETS, key, MIXES, type ColorBy, type Corridors, type Segment, type View } from '../lib/corridors'
+import { BUCKETS, key, MIXES, RIDERS_MIN_PX, RIDERS_PER_PX, ZOOM_SCALE, type ColorBy, type Corridors, type Segment, type View } from '../lib/corridors'
 import { createMap } from '../lib/basemap'
 import { focusToZoom } from '../lib/focusToZoom'
 import type { Mode, Palette } from '../lib/palette'
@@ -26,7 +26,7 @@ const headway = (view: View): ExpressionSpecification => ['coalesce', ['get', ke
 const step = (view: View, values: readonly unknown[]): ExpressionSpecification =>
   ['step', headway(view), values[0], ...BUCKETS.slice(0, -1).flatMap((b, i) => [b.max + .001, values[i + 1]])] as unknown as ExpressionSpecification
 const atZoom = (make: (k: number) => ExpressionSpecification): NumberExpr =>
-  ['interpolate', ['exponential', 1.4], ['zoom'], 10, make(.55), 13, make(1), 17, make(2.6)]
+  ['interpolate', ['exponential', 1.4], ['zoom'], ...ZOOM_SCALE.flatMap(([zoom, k]) => [zoom, make(k)])] as unknown as NumberExpr
 const width = (view: View, extra = 0) => atZoom(k => step(view, BUCKETS.map(b => b.width * k + extra)))
 // Each direction sits to the right of the street's centerline, as traffic does
 const offset = (view: View) => atZoom(k => step(view, BUCKETS.map(b => b.width * k / 2 + .6)))
@@ -36,8 +36,7 @@ const color = ({ view, colorBy, palette, frequentMin }: Look): ExpressionSpecifi
   : step(view, palette.ramp)
 
 // Riders on board: width is proportional to riders, down to a hairline; each direction sits right of the centerline, as the buses do
-const RIDERS_PER_PX = 500
-const ridersPx = (k: number): ExpressionSpecification => ['max', 1.5 * k, ['*', k / RIDERS_PER_PX, ['get', 'riders']]]
+const ridersPx = (k: number): ExpressionSpecification => ['max', RIDERS_MIN_PX * k, ['*', k / RIDERS_PER_PX, ['get', 'riders']]]
 const ridersWidth = (extra = 0) => atZoom(k => ['+', extra, ridersPx(k)])
 const ridersOffset = atZoom(k => ['+', .6, ['/', ridersPx(k), 2]])
 

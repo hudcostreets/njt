@@ -94,6 +94,14 @@ export const BUCKETS = [
 
 export const bucketIndex = (hw: number): number => BUCKETS.findIndex(b => hw <= b.max)
 
+/** Line widths' scale `k` by zoom (1 at zoom 13), interpolated exponentially (base 1.4): the frequency map's and the
+ *  route map's riders lines share it, so they agree */
+export const ZOOM_SCALE: readonly (readonly [zoom: number, k: number])[] = [[10, .55], [13, 1], [17, 2.6]]
+/** Riders lines: 1 px wide per this many weekday riders on board, times `k` */
+export const RIDERS_PER_PX = 500
+/** Riders lines are at least this many px wide, times `k` */
+export const RIDERS_MIN_PX = 1.5
+
 export const MIXES = [
   { ids: ['one', 'dominant'], label: 'One route runs ⅔ or more of the buses' },
   { ids: ['shared'], label: 'Shared; one route alone comes every 15 min' },

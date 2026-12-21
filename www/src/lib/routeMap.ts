@@ -13,9 +13,12 @@
  *     one line.
  *  5. **Colors.** Eight colors for about 100 routes: routes side by side get colors that stay apart for color-blind
  *     viewers too (`SAFE_PAIRS`), and routes sharing a street differ where possible. Route numbers on the lines carry
- *     identity; color only separates neighbors. */
+ *     identity; color only separates neighbors.
+ *  6. **Width by riders.** Each line's riders on board, both directions together, from `riders_routes` (Jersey City's
+ *     counts), at the frequency map's scale (`RIDERS_PER_PX`), so the two maps agree. Streets without counts get
+ *     hairlines. */
 import type { Feature, FeatureCollection, LineString, Point, Position } from 'geojson'
-import { PERIODS, type Corridors, type Period, type RouteCounts, type Segment } from './corridors'
+import { PERIODS, RIDERS_MIN_PX, RIDERS_PER_PX, ZOOM_SCALE, type Corridors, type Period, type RouteCounts, type Segment } from './corridors'
 
 const { cos, hypot, max, PI } = Math
 
@@ -94,10 +97,6 @@ export const byRoute = (a: string, b: string): number => {
   return na - nb || sa.localeCompare(sb)
 }
 
-/** Weekday riders on board a route along a segment (by the corridors' segment id), where known. Item #5 ("riders on
- *  board, street by street") fills this in; until then the route map has nothing to size lines by. */
-export type RidersOf = (segmentId: number, route: string) => number | undefined
-
 /** A street as drawn: one or both directions' segments, merged */
 export interface Street {
   /** The drawn segment's id */
@@ -170,13 +169,16 @@ export interface PieceProps {
   w: number
   /** `ROUTE_COLORS` slot; -1 for the trunk */
   color: number
-  /** Weekday riders on board, where known; then `ru` is its slot's center in riders from the line, and `gi` its place
-   *  from the middle, for the gaps between lines */
-  riders?: number
-  ru?: number
-  gi?: number
   /** How many lines share the street */
   n: number
+  /** The street has rider counts (Jersey City's) */
+  counted: boolean
+  /** Weekday riders on board, both directions, where `counted` (0: none counted for this route) */
+  riders?: number
+  /** `riders` misses some: riders riding straight through Jersey City, or a direction without counts */
+  atLeast?: true
+  /** Sized by riders: width and offset (px) at each `ZOOM_SCALE` zoom, `rw13`, `ro13`, … */
+  [byRiders: `rw${number}` | `ro${number}`]: number
 }
 
 export interface LabelProps {
@@ -185,7 +187,8 @@ export interface LabelProps {
   color: number
   /** Longer streets' labels win collisions */
   rank: number
-  /** `text-offset` (ems) by zoom, for lines side by side: `o11` … `o17`, and by riders, `r11` … */
+  /** `text-offset` (ems) by zoom: for lines side by side, at each `ZOOMS` zoom (`o11` … `o17`), and sized by riders,
+   *  at each `ZOOM_SCALE` zoom (`r10` …) */
   [offset: string]: unknown
 }
 
@@ -201,6 +204,8 @@ export interface RouteInfo {
   members?: string[]
   /** `ROUTE_COLORS` slot; -1 for the trunk, and routes only ever drawn in it */
   color: number
+  /** Its busiest street with rider counts */
+  busiest?: { name: string | null, riders: number, atLeast: boolean }
 }
 
 export interface RouteMapData {
@@ -213,17 +218,29 @@ export interface RouteMapData {
 }
 
 /** Line width and gap (px) by zoom: the layer's paint expressions and the labels' offsets share them */
-export const ZOOMS: readonly { zoom: number, width: number, gap: number, ridersPx: number }[] = [
-  { zoom: 11, width: 1.4, gap: .5, ridersPx: .0004 },
-  { zoom: 13, width: 2.4, gap: .8, ridersPx: .0012 },
-  { zoom: 15, width: 3.6, gap: 1.2, ridersPx: .003 },
-  { zoom: 17, width: 5.5, gap: 1.6, ridersPx: .007 },
+export const ZOOMS: readonly { zoom: number, width: number, gap: number }[] = [
+  { zoom: 11, width: 1.4, gap: .5 },
+  { zoom: 13, width: 2.4, gap: .8 },
+  { zoom: 15, width: 3.6, gap: 1.2 },
+  { zoom: 17, width: 5.5, gap: 1.6 },
 ]
+/** Sized by riders, the gap between lines (px, times `ZOOM_SCALE`'s `k`) */
+export const RIDERS_GAP_PX = .8
 export const LABEL_PX = 10.5
+
+/** Weekday riders on board each route, by segment id: `corridors.py riders`'s, for Jersey City */
+function ridersBySegment(data: Corridors): Map<number, Map<string, { riders: number, atLeast: boolean }>> {
+  const out = new Map<number, Map<string, { riders: number, atLeast: boolean }>>()
+  for (const f of data.features) {
+    if (f.properties.riders === undefined) continue
+    out.set(f.id, new Map((f.properties.riders_routes ?? []).map(r => [r.route, { riders: r.riders, atLeast: !!r.at_least }])))
+  }
+  return out
+}
 
 const sum = (xs: Iterable<number>): number => { let s = 0; for (const x of xs) s += x; return s }
 
-export function routeMap(data: Corridors, { ridersOf, trunkMin = TRUNK_MIN }: { ridersOf?: RidersOf, trunkMin?: number } = {}): RouteMapData {
+export function routeMap(data: Corridors, { trunkMin = TRUNK_MIN }: { trunkMin?: number } = {}): RouteMapData {
   const all = streets(data)
   const tunnel = tunnelRoutes(data)
   const hours = Object.fromEntries(PERIODS.map(p => [p, data.metadata.periods[p].end - data.metadata.periods[p].start])) as Record<Period, number>
@@ -262,38 +279,53 @@ export function routeMap(data: Corridors, { ridersOf, trunkMin = TRUNK_MIN }: { 
 
   const colors = colorRoutes(all, ordered)
 
+  const counts = ridersBySegment(data)
+  const busiest = new Map<string, NonNullable<RouteInfo['busiest']>>()
   const pieces: Feature<LineString, PieceProps>[] = []
   const labels: Feature<Point, LabelProps>[] = []
   let most = { n: 0, name: null as string | null }
-  let hasRiders = false
   for (const s of all) {
     const order = ordered.get(s.id)!
     if (s.inCounty && order.length > most.n) most = { n: order.length, name: s.name }
     const widths = order.map(line => line === TRUNK ? TRUNK_WIDTH : 1)
     const total = sum(widths)
-    const riders = order.map(line => ridersOf
-      ? sum(s.members.flatMap(id => membersOf(s, line).map(r => ridersOf(id, r) ?? 0)))
-      : undefined)
-    const known = riders.some(r => r !== undefined && r > 0)
-    if (known) hasRiders = true
-    const totalRiders = sum(riders.map(r => r ?? 0))
+    // Riders on board, both directions, where either has counts. A direction without them makes it a lower bound
+    const counted = s.members.some(id => counts.has(id))
+    const riders = order.map(line => {
+      let n = 0
+      let atLeast = s.members.some(id => !counts.has(id))
+      for (const id of s.members) {
+        for (const r of membersOf(s, line)) {
+          const c = counts.get(id)?.get(r)
+          if (c) { n += c.riders; atLeast ||= c.atLeast }
+        }
+      }
+      return { n, atLeast }
+    })
+    // Sized by riders, at each zoom: thin where nothing was counted
+    const sized = ZOOM_SCALE.map(([zoom, k]) => {
+      const ws = riders.map(({ n }) => counted ? max(RIDERS_MIN_PX * k, k * n / RIDERS_PER_PX) : RIDERS_MIN_PX * k)
+      const gap = RIDERS_GAP_PX * k
+      let at = -(sum(ws) + gap * (ws.length - 1)) / 2
+      const centers = ws.map(w => { const c = at + w / 2; at += w + gap; return c })
+      return { zoom, ws, centers }
+    })
     let start = 0
-    let riderStart = 0
     order.forEach((line, i) => {
       const w = widths[i]
       const u = start + w / 2 - total / 2
       start += w
-      const r = riders[i] ?? 0
-      const ru = riderStart + r / 2 - totalRiders / 2
-      riderStart += r
-      const gi = i - (order.length - 1) / 2
       const stops = membersOf(s, line).some(m => s.routes.get(m)!.some(e => e.stops))
+      const { n, atLeast } = riders[i]
+      if (counted && line !== TRUNK && n > (busiest.get(line)?.riders ?? -1)) busiest.set(line, { name: s.name, riders: n, atLeast })
       pieces.push({
         type: 'Feature',
         geometry: { type: 'LineString', coordinates: s.coords },
         properties: {
-          route: line, street: s.id, name: s.name, stops, u, w, color: line === TRUNK ? -1 : colors.get(line)!, n: order.length,
-          ...known ? { riders: r, ru, gi } : {},
+          route: line, street: s.id, name: s.name, stops, u, w, color: line === TRUNK ? -1 : colors.get(line)!, n: order.length, counted,
+          ...counted ? { riders: n } : {},
+          ...counted && atLeast ? { atLeast: true as const } : {},
+          ...Object.fromEntries(sized.flatMap(({ zoom, ws, centers }) => [[`rw${zoom}`, ws[i]], [`ro${zoom}`, centers[i]]])),
         },
       })
       // A label per line on longer streets, staggered along it so neighbors' don't collide
@@ -302,12 +334,11 @@ export function routeMap(data: Corridors, { ridersOf, trunkMin = TRUNK_MIN }: { 
       // Right of the drawn direction, on screen (y down)
       const [nx, ny] = [dy, dx]
       const offsets: Record<string, [number, number]> = {}
-      for (const { zoom, width, gap, ridersPx } of ZOOMS) {
+      for (const { zoom, width, gap } of ZOOMS) {
         const px = u * (width + gap)
         offsets[`o${zoom}`] = [nx * px / LABEL_PX, ny * px / LABEL_PX]
-        const rpx = ru * ridersPx + gi * gap
-        offsets[`r${zoom}`] = [nx * rpx / LABEL_PX, ny * rpx / LABEL_PX]
       }
+      for (const { zoom, centers } of sized) offsets[`r${zoom}`] = [nx * centers[i] / LABEL_PX, ny * centers[i] / LABEL_PX]
       labels.push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: at },
@@ -325,9 +356,9 @@ export function routeMap(data: Corridors, { ridersOf, trunkMin = TRUNK_MIN }: { 
   return {
     pieces: { type: 'FeatureCollection', features: pieces },
     labels: { type: 'FeatureCollection', features: labels },
-    routes: routeInfo(data, all, tunnel, colors, hours),
+    routes: routeInfo(data, all, tunnel, colors, hours, busiest),
     most,
-    hasRiders,
+    hasRiders: counts.size > 0,
   }
 }
 
@@ -395,7 +426,14 @@ export function colorRoutes(all: Street[], ordered: Map<number, string[]>): Map<
   return colors
 }
 
-function routeInfo(data: Corridors, all: Street[], tunnel: Set<string>, colors: Map<string, number>, hours: Record<Period, number>): Map<string, RouteInfo> {
+function routeInfo(
+  data: Corridors,
+  all: Street[],
+  tunnel: Set<string>,
+  colors: Map<string, number>,
+  hours: Record<Period, number>,
+  busiest: Map<string, NonNullable<RouteInfo['busiest']>>,
+): Map<string, RouteInfo> {
   const info = new Map<string, { to: Set<string>, streets: Map<string, number>, bph: Record<Period, number> }>()
   const of = (route: string) => {
     let held = info.get(route)
@@ -426,16 +464,17 @@ function routeInfo(data: Corridors, all: Street[], tunnel: Set<string>, colors: 
       bph,
       // -1: only ever drawn in the trunk
       color: colors.get(route) ?? -1,
+      busiest: busiest.get(route),
     })
   }
   // The trunk: every tunnel route's buses together, at Port Authority
   const members = [...tunnel].sort(byRoute)
-  const busiest = data.features.reduce((a, b) => b.properties.routes.length > a.properties.routes.length ? b : a)
+  const approach = data.features.reduce((a, b) => b.properties.routes.length > a.properties.routes.length ? b : a)
   out.set(TRUNK, {
     route: TRUNK,
     to: ['New York (Port Authority Bus Terminal)'],
     streets: ['Lincoln Tunnel and its approaches', '30th and 31st Streets, Union City'],
-    bph: Object.fromEntries(PERIODS.map(p => [p, sum(busiest.properties.routes.map(r => (Number(r[p]) || 0) / hours[p]))])) as Record<Period, number>,
+    bph: Object.fromEntries(PERIODS.map(p => [p, sum(approach.properties.routes.map(r => (Number(r[p]) || 0) / hours[p]))])) as Record<Period, number>,
     members,
     color: -1,
   })

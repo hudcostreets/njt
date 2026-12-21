@@ -20,7 +20,7 @@ export const PAGE_SECTIONS: Record<Page, readonly Section[]> = {
     { id: 'about', code: 'a', title: 'About these numbers' },
   ],
   routes: [
-    { id: 'routes', code: 'l', title: 'Every route, side by side' },
+    { id: 'routes', code: 'l', title: 'Every bus route, one line each' },
     { id: 'about-routes', code: 'x', title: 'About the route map' },
   ],
   replay: [

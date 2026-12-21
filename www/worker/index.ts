@@ -73,7 +73,7 @@ export function ogMeta(url: URL, version: string): OgMeta {
     imageAlt: 'Share of minutes captured by the NJ TRANSIT bus data archive',
   }
   if (page === 'routes') return {
-    title: `${section?.title ?? 'Every route, side by side'} — ${SITE_TITLE}`,
+    title: `${section?.title ?? 'Every bus route, one line each'} — ${SITE_TITLE}`,
     description: "Hudson County's NJ TRANSIT bus routes, each its own line, side by side where they share a street, as on a subway map.",
     url: link,
     image: mapImage(url.origin, mapView(new URLSearchParams()), version),
