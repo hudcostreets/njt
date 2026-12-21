@@ -191,10 +191,14 @@ def along(line: LineString, path: Path2D, corridors: list[dict]) -> list[Along]:
 
 
 def service(matched: list[Along], length: float) -> dict:
-    """Stopping buses an hour along the line, by period and direction, length-weighted"""
+    """Stopping buses an hour along the line, by period and direction, length-weighted. Stretches where buses never stop
+    (a viaduct, a highway ramp) are left out, so they don't read as gaps in service; `coverage` is the share left."""
     out = {}
     for sign, name in ((1, "fwd"), (-1, "back")):
-        segs = [m.feature["properties"] for m in matched if m.sign == sign]
+        segs = [
+            m.feature["properties"] for m in matched
+            if m.sign == sign and any(m.feature["properties"][f"{k}_bph_s"] for k in ("am", "md", "pm", "ev"))
+        ]
         if not segs:
             out[name] = None
             continue
