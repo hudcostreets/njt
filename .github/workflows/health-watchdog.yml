@@ -1,0 +1,55 @@
+name: Health watchdog
+# Dead man's switch for `njt-monitor`, whose alerts can't report its own failure: from outside Cloudflare, check
+# that its `/health` is reachable and recomputed every 5 minutes, and that the poller's ticks are recent. Posts to
+# #njtransit-data on any problem, every run while it lasts. Modeled on hudcostreets/ctbk.dev
+# `.github/workflows/health-watchdog.yml`@28cb2517, without its threaded notices.
+#
+# GitHub starts scheduled workflows late, by hours lately, so this catches a monitor that's been down for a while,
+# not one that died a minute ago.
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  HEALTH_URL: https://njt-monitor.hccs-ctbk.workers.dev/health
+  SLACK_CHANNEL: C0CU1URGTD3  # #njtransit-data
+  # `/health` is recomputed every 5 min, and the poller ticks every minute
+  MAX_HEALTH_AGE_MIN: 15
+  MAX_TICK_AGE_MIN: 15
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check `/health`
+        id: check
+        run: |
+          problems=()
+          if ! curl -sSf --max-time 30 -o health.json "$HEALTH_URL"; then
+            problems+=("\`/health\` unreachable")
+          else
+            now=$(date -u +%s)
+            health_age=$(( (now - $(jq -r '.computed_at | floor' health.json)) / 60 ))
+            (( health_age > MAX_HEALTH_AGE_MIN )) && problems+=("\`/health\` last recomputed ${health_age} min ago (the monitor's 5-minute cron isn't running)")
+            tick_age=$(( (now - $(jq -r '.poller.last_tick // 0 | floor' health.json)) / 60 ))
+            (( tick_age > MAX_TICK_AGE_MIN )) && problems+=("poller's last tick ${tick_age} min ago")
+          fi
+          if (( ${#problems[@]} )); then
+            printf '::error::%s\n' "${problems[@]}"
+            { echo 'text<<EOF'; printf '%s; ' "${problems[@]}" | sed 's/; $//'; echo; echo EOF; } >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "ok: /health ${health_age} min old, last tick ${tick_age} min ago"
+      - name: Post to Slack
+        if: failure()
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          PROBLEMS: ${{ steps.check.outputs.text || 'the check itself failed' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          text=":rotating_light: *NJT health watchdog*: ${PROBLEMS} (<${RUN_URL}|run>)"
+          jq -n --arg channel "$SLACK_CHANNEL" --arg text "$text" '{channel: $channel, text: $text}' > msg.json
+          curl -sS --max-time 30 -H "Authorization: Bearer $SLACK_BOT_TOKEN" -H 'Content-Type: application/json; charset=utf-8' \
+            --data @msg.json https://slack.com/api/chat.postMessage -o res.json
+          jq -e '.ok' res.json > /dev/null || { echo "::error::Slack: $(jq -r '.error' res.json)"; exit 1; }
