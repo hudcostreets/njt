@@ -3,6 +3,9 @@
 # server's default (revalidate).
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+# The draft BRT lines (`/brt` itself gets the same from the Worker)
+/brt/*
+  X-Robots-Tag: noindex, nofollow
 # Copies of the map's data at fixed addresses, for other sites
 /data/*
   Access-Control-Allow-Origin: *

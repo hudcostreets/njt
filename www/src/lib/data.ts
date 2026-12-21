@@ -3,6 +3,7 @@ import type { FeatureCollection, Point, Polygon } from 'geojson'
 import corridorsUrl from '../../../corridors/corridors.geojson?url'
 import hudsonUrl from '../../../corridors/hudson.geojson?url'
 import stopsUrl from '../../../ridership/stops.geojson?url'
+import { BRT_DATA, type Brt } from './brt'
 import type { Corridors } from './corridors'
 import { decodeTracks } from '../../../workers/lib/tracks'
 import type { HealthPayload } from './health'
@@ -20,6 +21,7 @@ const forever = { staleTime: Infinity, gcTime: Infinity }
 export const useCorridors = () => useQuery({ queryKey: ['corridors'], queryFn: () => getJson<Corridors>(corridorsUrl), ...forever })
 export const useCounty = () => useQuery({ queryKey: ['county'], queryFn: () => getJson<FeatureCollection<Polygon>>(hudsonUrl), ...forever })
 export const useStops = () => useQuery({ queryKey: ['stops'], queryFn: async () => jerseyCity(await getJson<FeatureCollection<Point, StopProps>>(stopsUrl)), ...forever })
+export const useBrt = () => useQuery({ queryKey: ['brt'], queryFn: () => getJson<Brt>(BRT_DATA), ...forever })
 export const useHealth = () => useQuery({ queryKey: ['health'], queryFn: () => getJson<HealthPayload>('/api/health'), refetchInterval: 60_000 })
 
 /** Average buses on the road, by five minutes, over everything there is to replay */

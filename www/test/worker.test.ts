@@ -5,8 +5,8 @@ vi.mock('workers-og', () => ({ ImageResponse: Response }))
 const { mapView, ogMeta } = await import('../worker/index')
 
 const meta = (path: string) => {
-  const { title, image } = ogMeta(new URL(path, 'https://njt.hccs.dev'), 'v1')
-  return { title, image: image.replace('https://njt.hccs.dev', '') }
+  const { title, image, noindex } = ogMeta(new URL(path, 'https://njt.hccs.dev'), 'v1')
+  return { title, image: image.replace('https://njt.hccs.dev', ''), ...noindex && { noindex } }
 }
 
 describe('link previews', () => {
@@ -19,7 +19,7 @@ describe('link previews', () => {
     ])
   })
   it('titles each page, section and file', () => {
-    expect(['/', '/?t=md&p=r', '/routes?r=87', '/routes?p=x', '/replay?t=261219T1800', '/files', '/files/wal/trips/', '/health?p=c'].map(meta)).toEqual([
+    expect(['/', '/?t=md&p=r', '/routes?r=87', '/routes?p=x', '/replay?t=261219T1800', '/files', '/files/wal/trips/', '/health?p=c', '/brt?b=central&p=o'].map(meta)).toEqual([
       { title: 'How often the bus comes — NJT data', image: '/og/index.png?v=v1' },
       { title: 'Where people ride — NJT data', image: '/og/index.png?t=md&v=v1' },
       { title: 'Every route, side by side — NJT data', image: '/og/index.png?v=v1' },
@@ -28,6 +28,7 @@ describe('link previews', () => {
       { title: 'Raw data — NJT data', image: '/og/index.png?v=v1' },
       { title: 'wal/trips — NJT data', image: '/og/index.png?v=v1' },
       { title: 'Minutes captured, hour by hour — NJT data', image: '/og/health.png?v=v1' },
+      { title: 'DRAFT: BRT lines for discussion — NJT data', image: '/og/index.png?v=v1', noindex: true },
     ])
   })
 })

@@ -16,6 +16,7 @@ const PageBody = {
   replay: lazy(() => import('./pages/ReplayPage')),
   files: lazy(() => import('./pages/FilesPage')),
   health: lazy(() => import('./pages/HealthPage')),
+  brt: lazy(() => import('./pages/BrtPage')),
 }[page]
 
 const queryClient = new QueryClient()

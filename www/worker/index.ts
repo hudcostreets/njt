@@ -36,7 +36,15 @@ const HISTORY_DAYS = 14
 const ANY_SITE = { 'access-control-allow-origin': '*' }
 const REPLAY_DAYS = 31
 
-interface OgMeta { title: string, description: string, url: string, image: string, imageAlt: string }
+interface OgMeta {
+  title: string
+  description: string
+  url: string
+  image: string
+  imageAlt: string
+  /** Keep search engines out (`/brt`, a draft) */
+  noindex?: boolean
+}
 
 /** The map page's own params (`MapPage.tsx`): `t` time of day, `s` only buses that stop */
 export function mapView(params: URLSearchParams): MapView {
@@ -77,6 +85,14 @@ export function ogMeta(url: URL, version: string): OgMeta {
     url: link,
     image: mapImage(url.origin, mapView(new URLSearchParams()), version),
     imageAlt: 'Map of bus frequency in Hudson County',
+  }
+  if (page === 'brt') return {
+    title: `DRAFT: BRT lines for discussion — ${SITE_TITLE}`,
+    description: 'A draft for discussion, not a proposal: candidate bus rapid transit lines for Hudson County, drawn over today’s bus service and Jersey City’s riders.',
+    url: link,
+    image: mapImage(url.origin, mapView(new URLSearchParams()), version),
+    imageAlt: 'Map of bus frequency in Hudson County',
+    noindex: true,
   }
   const view = mapView(url.searchParams)
   const { title, subtitle } = mapTitles(view)
@@ -185,7 +201,7 @@ export default {
     if (!response.headers.get('content-type')?.includes('text/html')) return response
     // `wrangler dev` has no version id
     const meta = ogMeta(url, env.CF_VERSION_METADATA.id.slice(0, 8) || 'dev')
-    return new HTMLRewriter()
+    const rewriter = new HTMLRewriter()
       .on('title', { element(el) { el.setInnerContent(meta.title) } })
       .on('meta[name="description"]', setContent(meta.description))
       .on('meta[property="og:title"]', setContent(meta.title))
@@ -193,6 +209,12 @@ export default {
       .on('meta[property="og:url"]', setContent(meta.url))
       .on('meta[property="og:image"]', setContent(meta.image))
       .on('meta[property="og:image:alt"]', setContent(meta.imageAlt))
+    if (!meta.noindex) return rewriter.transform(response)
+    const out = rewriter
+      .on('head', { element(el) { el.append('<meta name="robots" content="noindex, nofollow" />', { html: true }) } })
       .transform(response)
+    const headers = new Headers(out.headers)
+    headers.set('x-robots-tag', 'noindex, nofollow')
+    return new Response(out.body, { status: out.status, statusText: out.statusText, headers })
   },
 } satisfies ExportedHandler<Env>
