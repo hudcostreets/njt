@@ -5,7 +5,7 @@
 Kitchen-sink for exploring NJ Transit data (bus, light rail, commuter rail).
 
 ## Site
-[`www/`](www): a map of how often buses run and where people ride, a replay of where every bus went, a browser for the raw archive, and the archive's health. Vite + React, served by a Cloudflare Worker that also draws the link-preview cards.
+[`www/`](www): a map of how often buses run and where people ride, a route map with every route side by side, a replay of where every bus went, a browser for the raw archive, and the archive's health. Vite + React, served by a Cloudflare Worker that also draws the link-preview cards.
 
 ```bash
 cd www && pnpm install
@@ -97,6 +97,7 @@ Received but not in Drive yet: FY25 fare recovery + ridership (bus and light rai
 
 ## Bus-frequency map
 [`corridors/`](corridors) combines every NJT route on each Hudson County street into one headway, by direction and time of day, from the G2 schedule. It's the evidence layer for proposing a BRT network, and what the [site](#site)'s map draws.
+- The site's [`/routes`](https://njt.hccs.dev/routes) draws the same segments as one line per route, side by side where routes share a street, as a subway map does (`www/src/lib/routeMap.ts`).
 - `corridors.py build` regenerates `corridors.geojson`; `corridors.py top` ranks streets; `spot_check.sql` counts buses independently from the raw schedule.
 - It shows scheduled service, not buses that actually ran, and only NJT's routes.
 

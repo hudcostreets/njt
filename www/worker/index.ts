@@ -64,6 +64,13 @@ export function ogMeta(url: URL, version: string): OgMeta {
     image: `${url.origin}/og/health.png?v=${version}`,
     imageAlt: 'Share of minutes captured by the NJ TRANSIT bus data archive',
   }
+  if (page === 'routes') return {
+    title: `${section?.title ?? 'Every route, side by side'} — ${SITE_TITLE}`,
+    description: "Hudson County's NJ TRANSIT bus routes, each its own line, side by side where they share a street, as on a subway map.",
+    url: link,
+    image: mapImage(url.origin, mapView(new URLSearchParams()), version),
+    imageAlt: 'Map of bus frequency in Hudson County',
+  }
   if (page === 'replay') return {
     title: `${section?.title ?? 'Watch the buses'} — ${SITE_TITLE}`,
     description: 'Every NJ TRANSIT bus, replayed from the positions it reported, colored by how fast it was moving.',

@@ -12,6 +12,7 @@ import './App.scss'
 const page = pageOf(location.pathname)
 const PageBody = {
   map: lazy(() => import('./pages/MapPage')),
+  routes: lazy(() => import('./pages/RoutesPage')),
   replay: lazy(() => import('./pages/ReplayPage')),
   files: lazy(() => import('./pages/FilesPage')),
   health: lazy(() => import('./pages/HealthPage')),

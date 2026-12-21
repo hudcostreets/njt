@@ -5,7 +5,7 @@ export function Segmented<T extends string>({ name, legend, value, options, onCh
   name: string
   legend: string
   value: T
-  options: readonly { value: T, label: ReactNode, note?: string }[]
+  options: readonly { value: T, label: ReactNode, note?: string, disabled?: boolean, title?: string }[]
   onChange: (value: T) => void
 }) {
   return (
@@ -13,8 +13,8 @@ export function Segmented<T extends string>({ name, legend, value, options, onCh
       <legend>{legend}</legend>
       <div>
         {options.map(o => (
-          <label key={o.value}>
-            <input type="radio" name={name} checked={o.value === value} onChange={() => onChange(o.value)} />
+          <label key={o.value} title={o.title} className={o.disabled ? 'disabled' : undefined}>
+            <input type="radio" name={name} checked={o.value === value} disabled={o.disabled} onChange={() => onChange(o.value)} />
             {o.label}
             {o.note && <small>{o.note}</small>}
           </label>

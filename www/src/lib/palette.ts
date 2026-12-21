@@ -22,6 +22,13 @@ export interface Palette {
   rail: string
   /** The county line */
   border: string
+  /** Route map lines (`routeMap.ts`): the dataviz reference palette's eight categorical slots, as stepped for each theme */
+  routes: readonly string[]
+  /** Labels on each of `routes`: whichever of near-black and white contrasts more */
+  routeInk: readonly string[]
+  /** The Lincoln Tunnel trunk, and its label */
+  trunk: string
+  trunkInk: string
 }
 
 export const PALETTES: Record<Mode, Palette> = {
@@ -37,6 +44,10 @@ export const PALETTES: Record<Mode, Palette> = {
     fade: '#f2f3f0',
     rail: '#5d8f8b',
     border: '#8a8c93',
+    routes: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'],
+    routeInk: ['#0b0b0b', '#0b0b0b', '#0b0b0b', '#0b0b0b', '#0b0b0b', '#ffffff', '#ffffff', '#0b0b0b'],
+    trunk: '#5b6070',
+    trunkInk: '#ffffff',
   },
   dark: {
     surface: '#1a1a2e',
@@ -50,5 +61,9 @@ export const PALETTES: Record<Mode, Palette> = {
     fade: '#1a1a2e',
     rail: '#6fb5ae',
     border: '#8d93b5',
+    routes: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'],
+    routeInk: ['#0b0b0b', '#0b0b0b', '#0b0b0b', '#0b0b0b', '#0b0b0b', '#0b0b0b', '#0b0b0b', '#0b0b0b'],
+    trunk: '#b4b8cc',
+    trunkInk: '#0b0b0b',
   },
 }

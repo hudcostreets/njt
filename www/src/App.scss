@@ -260,6 +260,7 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
     &:hover { background: var(--toggle-hover); }
     &:has(:checked) { background: var(--toggle-active-bg); color: var(--toggle-active-text); small { color: inherit; } }
     &:has(:focus-visible) { outline: 2px solid var(--text); outline-offset: -3px; }
+    &.disabled { opacity: .5; cursor: not-allowed; &:hover { background: none; } input { cursor: not-allowed; } }
   }
   input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 }
