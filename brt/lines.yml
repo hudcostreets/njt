@@ -1,0 +1,79 @@
+# DRAFT BRT lines for Hudson County: a starting point for discussion among HCCS volunteers, not a proposal.
+#
+# Each line follows real streets: the busiest stop pattern of an NJ TRANSIT route in one direction (on the schedule's
+# typical weekday), or pieces of several such patterns, one after another. A piece runs from its pattern's first stop
+# to its last, unless `from` / `to` give stop codes to cut it at (NJ TRANSIT's stop numbers, as in
+# `../ridership/stops.geojson`).
+#
+# `brt.py build` turns this into `lines.geojson`: each line's geometry, stations, and today's buses and riders along it.
+# `from` / `to` name the ends for people; `color` is a slot of the site's line palette (`www/src/lib/brt.ts`).
+lines:
+  - id: kennedy
+    name: Kennedy Blvd
+    from: Bayonne (3rd St)
+    to: North Bergen (Bergenline Ave)
+    color: blue
+    pieces:
+      - { route: "10", direction: 1 }   # JFK Blvd at 3rd St, Bayonne → Journal Square
+      - { route: "88", direction: 0 }   # Journal Square → Bergenline Ave at JFK Blvd, North Bergen
+    why: >-
+      One street from Bayonne to North Bergen, with more riders than any other Jersey City street. Strong south of
+      Journal Square, where the 10 and 119 add up to about 7 buses an hour each way midday; north of it, 3-4.
+
+  - id: bergenline
+    name: Bergenline
+    from: Hoboken Terminal
+    to: North Bergen (90th St)
+    color: orange
+    pieces:
+      - { route: "22", direction: 0 }   # Hoboken Terminal → Bergenline Ave at JFK Blvd, North Bergen
+    why: >-
+      Bergenline Ave in West New York and North Bergen gets 7-11 NJ TRANSIT buses an hour midday, plus private jitneys
+      this data leaves out. The line ties it to Hoboken Terminal; it's thinnest in Union City (4-5).
+
+  - id: central
+    name: Central Ave–MLK
+    from: Hoboken Terminal
+    to: Greenville (Gates Ave)
+    color: aqua
+    pieces:
+      - { route: "87", direction: 0 }   # Hoboken Terminal → Old Bergen Rd at Gates Ave, Greenville
+    why: >-
+      The 87 has the most riders of any route that stays in Hudson County (8,600 a weekday in 2023), and runs nearly
+      all of this line, at 6-12 buses an hour midday.
+
+  - id: westside
+    name: West Side
+    from: Exchange Place
+    to: Greenville (Gates Ave)
+    color: red
+    pieces:
+      - { route: "80", direction: 0 }   # Exchange Place → Old Bergen Rd at Gates Ave, Greenville
+    why: >-
+      The 80 runs almost all of it: Exchange Place to Journal Square, then West Side Ave to Greenville, at 5-11 buses
+      an hour midday.
+
+  - id: bergen
+    name: Bergen Ave
+    from: Journal Square
+    to: Bayonne (Broadway at 55th St)
+    color: violet
+    pieces:
+      - { route: "8", direction: 0 }    # Journal Square → Broadway at 55th St, Bayonne
+    why: >-
+      Here to compare: past Journal Square it drops to about 2 buses an hour midday, and the 8 carried 1,400 riders a
+      weekday in 2023.
+
+# Streets looked at and not drawn. `brt.py build` adds each one's buses and Jersey City riders.
+also:
+  - street: Palisade Ave
+    note: Parallel to Central Ave through the Heights, a few blocks east; part of it is on the Bergenline line's path.
+  - street: Ocean Ave
+    note: The 6 and 81.
+  - street: Communipaw Ave
+    note: Crosstown; the 1, 6, 14 and 16 each run part of it.
+  - street: Broadway
+    note: Bayonne's main street (the 6, 8, 12 and 81), where there are no stop counts.
+  - street: Boulevard East
+    riders_street: BLVD EAST
+    note: Mostly buses to New York (the 128, 165 and 166), a commuter market more than a local line.
