@@ -49,6 +49,17 @@ export function parseTableKey(key: string): number {
 	return Date.parse(`${m[1]}T${m[2]}:00:00Z`);
 }
 
+/** Statewide schedule products (`schedule.ts`), one folder per pair of bus and rail schedule versions */
+export type ScheduleProduct = 'rail-stations' | 'rail-times' | 'bus-map' | 'bus-stops';
+/** `bus-stops` last: it's written last, so its presence means a build is done */
+export const SCHEDULE_PRODUCTS: ScheduleProduct[] = ['rail-stations', 'rail-times', 'bus-map', 'bus-stops'];
+export const SCHEDULE_PREFIX = 'derived/schedule/v1/';
+/** Every build, newest first */
+export const SCHEDULE_INDEX = `${SCHEDULE_PREFIX}index.json`;
+/** A build's id: its bus and rail schedule versions */
+export const scheduleId = (bus: string, rail: string): string => `${bus}_${rail}`;
+export const scheduleKey = (id: string, product: ScheduleProduct): string => `${SCHEDULE_PREFIX}${id}/${product}.json`;
+
 export const heartbeatKey = (ms: number): string => `heartbeat/${minuteStr(ms)}.txt`;
 export const tickKey = (ms: number): string => `ticks/${minuteStr(ms)}.json`;
 export const staticKey = (source: string, version: string): string => `static/${source}/${version}.zip`;

@@ -1,0 +1,5 @@
+route_id,agency_id,route_short_name,route_long_name,route_type,route_url,route_color
+1,NJB,1,Newark - Jersey City,3,,
+87,NJB,87,Journal Square - Hoboken,3,,
+HBLR,NJTL,HBLR,Hudson Bergen Light Rail,0,,
+ACRL,NJT,ACRL,A.C. Rail Line,3,,

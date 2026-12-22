@@ -1,0 +1,4 @@
+route_id,agency_id,route_short_name,route_long_name,route_type,route_url,route_color
+1,"NJT","NEC","Northeast Corridor Line",2,"",EF3E42
+2,"NJT","HBLR","Hudson-Bergen Light Rail",0,"",00A94F
+3,"NJT","RARV","Raritan Valley Line",2,"",FAA634

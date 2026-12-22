@@ -1,0 +1,2 @@
+agency_id,agency_name,agency_url,agency_timezone
+"NJT","NJ TRANSIT","https://www.njtransit.com","America/New_York"

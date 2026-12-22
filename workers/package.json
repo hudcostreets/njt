@@ -4,14 +4,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "deploy:all": "pnpm deploy:fetcher && pnpm deploy:poller && pnpm deploy:monitor && pnpm deploy:tracks && pnpm deploy:tables",
+    "deploy:all": "pnpm deploy:fetcher && pnpm deploy:poller && pnpm deploy:monitor && pnpm deploy:tracks && pnpm deploy:tables && pnpm deploy:schedule",
     "deploy:fetcher": "wrangler deploy -c fetcher/wrangler.toml",
     "deploy:monitor": "wrangler deploy -c monitor/wrangler.toml",
     "deploy:poller": "wrangler deploy -c poller/wrangler.toml",
+    "deploy:schedule": "wrangler deploy -c schedule/wrangler.toml",
     "deploy:tables": "wrangler deploy -c tables/wrangler.toml",
     "deploy:tracks": "wrangler deploy -c tracks/wrangler.toml",
     "dev:monitor": "wrangler dev -c monitor/wrangler.toml -c fetcher/wrangler.toml --test-scheduled --persist-to .wrangler/state",
     "dev:poller": "wrangler dev -c poller/wrangler.toml -c fetcher/wrangler.toml --test-scheduled --persist-to .wrangler/state",
+    "schedule:local": "esbuild schedule/local.ts --bundle --platform=node --format=esm --outfile=../tmp/schedule-local.mjs --log-level=warning && node ../tmp/schedule-local.mjs",
     "tables:local": "esbuild tables/local.ts --bundle --platform=node --format=esm --outfile=../tmp/tables-local.mjs --log-level=warning && node ../tmp/tables-local.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

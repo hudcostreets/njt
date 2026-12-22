@@ -1,0 +1,23 @@
+name = "njt-schedule"
+main = "index.ts"
+compatibility_date = "2026-06-01"
+workers_dev = false
+
+[observability]
+enabled = true
+
+# Ten minutes after the monitor's hourly schedule check (:07), which stores new versions. A run with nothing new
+# reads one small index and stops.
+[triggers]
+crons = ["17 * * * *"]
+
+# A build streams the 60 MB bus schedule: ~10 s of CPU
+[limits]
+cpu_ms = 300000
+
+[dev]
+port = 8462
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "njt"
