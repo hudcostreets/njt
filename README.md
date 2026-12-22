@@ -32,8 +32,21 @@ Any site or script can read these from `https://njt.hccs.dev`:
 | [`/api/files/get?path=…`](https://njt.hccs.dev/api/files/get?path=history/2026-12-19.json) | any file in the [raw archive](https://njt.hccs.dev/files), such as a schedule's `key` |
 | [`/api/tracks`](https://njt.hccs.dev/api/tracks), `/api/tracks/{date}/{hour}` | every bus's movement, by UTC hour ([format](workers/lib/tracks.ts)) |
 | `/api/files/get?path=derived/{table}/v1/{date}/{HH}.parquet` | trips, stop predictions and alerts, by UTC hour ([columns](specs/gtfs-archive.md#tables)) |
+| [`/api/schedule`](https://njt.hccs.dev/api/schedule) | statewide products from the latest schedules, rebuilt for each new version ([below](#statewide-schedule-products)) |
 
 From Python's built-in `urllib`, send a `User-Agent` header of your own: Cloudflare turns away its default one (`Python-urllib/3.x`) with a 403. `requests`, `httpx`, curl and browsers work as they are.
+
+#### Statewide schedule products
+Built by `njt-schedule` from the latest bus (G2) and rail schedules, for an ordinary weekday, and the Saturday and Sunday after it: the first week in both schedules whose days each run their day of the week's most common services, which leaves out holidays. Each is at `/api/schedule/latest/{name}.json`, and at `/api/schedule/{build}/{name}.json` for a fixed build; [`/api/schedule`](https://njt.hccs.dev/api/schedule) lists the builds, each with its schedule versions (`key`s in the archive) and days.
+
+| Name | What |
+|---|---|
+| [`rail-stations`](https://njt.hccs.dev/api/schedule/latest/rail-stations.json) | rail and light rail stations (`id`, `name`, `kind`, `at`, `trips` that weekday, `lines`), and each line's shapes, one per distinct run of stops |
+| [`rail-times`](https://njt.hccs.dev/api/schedule/latest/rail-times.json) | each station's departures on the weekday, Saturday and Sunday, by direction: terminals (`to`), departures in minutes after midnight (`t`), each one's terminal (`e`) and the median ride to the main one (`mins`) |
+| [`bus-map`](https://njt.hccs.dev/api/schedule/latest/bus-map.json) | bus routes' shapes with their buses that weekday, and every stop as `[lon, lat, midday buses an hour, buses that day]`; midday is 9am–4pm |
+| [`bus-stops`](https://njt.hccs.dev/api/schedule/latest/bus-stops.json) | the same stops with their `stop_id`s, each route's name and buses, and each route's distinct sets of stops with how many buses make them, so a region's routes and buses can be counted |
+
+Riders by route and year are in [`/data/routes.json`](https://njt.hccs.dev/data/routes.json) (`by_year`). These match what cars.dont.fit's `hhvs/transit.py` built from the same schedules, which they port.
 
 If you publish something from it, say that the data came from NJ TRANSIT, but not that NJ TRANSIT endorses it or that it's accurate or real-time (see its [terms][terms]).
 
@@ -73,6 +86,8 @@ Docs: [BUSDATA PDF][busdata-pdf], [bus GTFS(-RT) G2 PDF][bus-gtfsrt-pdf], [RailD
 - `njt-fetch` makes the other two's NJT requests from the US.
 - `njt-tracks` turns each finished hour of vehicle positions into one small file of bus movement, for the site's replay.
 - `njt-tables` turns each finished hour of trip updates and alerts into parquet tables under `derived/` (about 70× smaller): each trip with its cancellation and delay, each stop's predictions as they changed, and each alert with when it appeared and went away ([columns](specs/gtfs-archive.md#tables)). `pnpm tables:local <hour> [<hour>]` (e.g. `2026-12-20T21`) builds the same files on a laptop from the public archive.
+
+- `njt-schedule` builds the [statewide schedule products](#statewide-schedule-products) whenever a new bus or rail schedule is stored. `pnpm schedule:local [<weekday>]` builds them on a laptop from the public archive.
 
 Run `pnpm test` and `pnpm typecheck` there; `pnpm deploy:all` deploys them all. Their bucket and KV namespace are declared in [`infra/`](infra) (`cd infra && pulumi up`).
 
