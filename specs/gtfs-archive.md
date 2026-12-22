@@ -1,6 +1,6 @@
 # Archiving NJT GTFS and GTFS-RT
 
-**Status:** Phase 1 ([`workers/`](../workers)) is live; the archive starts 2026-12-19 20:40 UTC. Of Phase 3, bus movement for the site's replay (`derived/tracks/`) is built, and hourly tables of trip updates and alerts (`njt-tables`, [Tables](#tables)) are built and tested but not yet deployed; the rest of Phases 2-4 is not started.
+**Status:** Phase 1 ([`workers/`](../workers)) is live; the archive starts 2026-12-19 20:40 UTC. Of Phase 3, bus movement for the site's replay (`derived/tracks/`) is built, and hourly tables of trip updates and alerts (`njt-tables`, [Tables](#tables)) are live since 2026-12-21; the rest of Phases 2-4 is not started.
 
 ## Why
 
@@ -79,6 +79,7 @@ state/...                                      # latest health snapshot, alert s
 raw/{feed}/{YYYY-MM-DD}/{HH}.tar.zst           # (Phase 2) permanent hourly bundles of WAL objects (lossless)
 derived/tracks/v1/{YYYY-MM-DD}/{HH}.bin.gz      # bus movement, for the site's replay (rebuildable)
 derived/{table}/v1/{YYYY-MM-DD}/{HH}.parquet   # trips, stop_times, predictions, alerts (rebuildable; candidates for public release)
+derived/schedule/v1/{bus}_{rail}/{name}.json   # statewide schedule products (`njt-schedule`; rebuildable), and `index.json` listing builds
 ```
 
 The content hash in WAL names means two different payloads stamped with the same second can't overwrite each other (NJT's responses name a backend in `x-served-by`, so there may be several), while a rewrite of the same payload is harmless.
@@ -195,7 +196,7 @@ Analysis-ready datasets built from these (e.g. segment speeds) can be tracked wi
 1. **Collector and static snapshots to R2, with health checks and alerts.** Done: live since 2026-12-19.
 2. **Compaction and WAL cleanup.** WAL can pile up safely for a while, so this can follow Phase 1 by a week or two.
 3. **Derived parquet and first analyses:**
-   - Hourly `trips`, `stop_times`, `predictions` and `alerts` tables ([Tables](#tables)): built, not yet deployed.
+   - Hourly `trips`, `stop_times`, `predictions` and `alerts` tables ([Tables](#tables)): live since 2026-12-21.
    - Speeds and bunching on Hudson corridors.
    - Cancellations by route and reason.
    - Occupancy by route and hour.

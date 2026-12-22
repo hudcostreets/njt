@@ -15,7 +15,7 @@ crons = ["11 * * * *"]
 cpu_ms = 300000
 
 [dev]
-port = 8463
+port = 8461
 
 [[r2_buckets]]
 binding = "BUCKET"
