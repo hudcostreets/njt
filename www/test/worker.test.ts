@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 // `og.ts` draws the cards; these tests only need its titles
 vi.mock('workers-og', () => ({ ImageResponse: Response }))
-const { mapView, ogMeta } = await import('../worker/index')
+const { mapView, ogMeta, scheduleResponse } = await import('../worker/index')
 
 const meta = (path: string) => {
   const { title, image, noindex } = ogMeta(new URL(path, 'https://njt.hccs.dev'), 'v1')
@@ -29,6 +29,56 @@ describe('link previews', () => {
       { title: 'wal/trips — NJT data', image: '/og/index.png?v=v1' },
       { title: 'Minutes captured, hour by hour — NJT data', image: '/og/health.png?v=v1' },
       { title: 'DRAFT: BRT lines for discussion — NJT data', image: '/og/index.png?v=v1', noindex: true },
+    ])
+  })
+})
+
+describe('/api/schedule', () => {
+  const files: Record<string, string> = {
+    'derived/schedule/v1/index.json': JSON.stringify([{ id: 'B2_R1' }, { id: 'B1_R1' }]),
+    'derived/schedule/v1/B2_R1/bus-map.json': '{"build":"new"}',
+    'derived/schedule/v1/B1_R1/bus-map.json': '{"build":"old"}',
+  }
+  const bucket = {
+    async get(key: string) {
+      const text = files[key]
+      if (text === undefined) return null
+      return { body: new Response(text).body!, httpEtag: `"${key.length}"`, json: async <T>() => JSON.parse(text) as T }
+    },
+  }
+  const get = async (path: string) => {
+    const res = await scheduleResponse(bucket, path)
+    if (!res) return null
+    const { status, headers } = res
+    return { status, build: headers.get('x-schedule-build'), cache: headers.get('cache-control'), cors: headers.get('access-control-allow-origin'), body: await res.text() }
+  }
+  it('lists builds, newest first, with the latest products', async () => {
+    const res = await get('/api/schedule')
+    expect({ ...res, body: JSON.parse(res!.body) }).toEqual({
+      status: 200,
+      build: null,
+      cache: 'public, max-age=300',
+      cors: '*',
+      body: {
+        about: "Statewide products from NJ TRANSIT's schedules, rebuilt for each new version: https://github.com/hudcostreets/njt#using-the-data-elsewhere",
+        latest: 'B2_R1',
+        products: {
+          'rail-stations': '/api/schedule/latest/rail-stations.json',
+          'rail-times': '/api/schedule/latest/rail-times.json',
+          'bus-map': '/api/schedule/latest/bus-map.json',
+          'bus-stops': '/api/schedule/latest/bus-stops.json',
+        },
+        builds: [{ id: 'B2_R1' }, { id: 'B1_R1' }],
+      },
+    })
+  })
+  it('serves the latest build, or a given one', async () => {
+    expect(await Promise.all(['/api/schedule/latest/bus-map.json', '/api/schedule/B1_R1/bus-map.json', '/api/schedule/B9_R9/bus-map.json', '/api/schedule/latest/routes.json', '/api/schedule/latest'].map(get))).toEqual([
+      { status: 200, build: 'B2_R1', cache: 'public, max-age=3600', cors: '*', body: '{"build":"new"}' },
+      { status: 200, build: 'B1_R1', cache: 'public, max-age=86400', cors: '*', body: '{"build":"old"}' },
+      { status: 404, build: null, cache: null, cors: '*', body: 'Not found\n' },
+      null,
+      null,
     ])
   })
 })

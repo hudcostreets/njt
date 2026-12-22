@@ -4,6 +4,7 @@
  * - `/api/files/*`: `@rdub/file-tree` list/get over the R2 bucket `njt`, behind `/files/*`
  * - `/api/health`: the latest health check, hourly history and schedule versions, behind `/health`
  * - `/api/tracks`, `/api/tracks/{date}/{hour}`: bus movement, behind `/replay`
+ * - `/api/schedule`, `/api/schedule/{build|latest}/{product}.json`: statewide schedule products, for other sites
  * - `/og/index.png?t=&s=`, `/og/health.png`: link-preview cards (`og.ts`)
  *
  * Any site may read the `/api/` responses, and `/data/*` (`_headers`).
@@ -18,7 +19,8 @@ import type { DayHistory, Health, HealthPayload } from '../src/lib/health'
 import { pageOf } from '../src/lib/pages'
 import { pageSection, SECTION_KEY } from '../src/lib/sections'
 import type { TracksIndex } from '../src/lib/replay'
-import { FEEDS, minuteStr, parseTracksKey, TRACKS_PREFIX, tracksKey } from '../../workers/lib/keys'
+import { FEEDS, minuteStr, parseTracksKey, SCHEDULE_INDEX, scheduleKey, SCHEDULE_PRODUCTS, type ScheduleProduct, TRACKS_PREFIX, tracksKey } from '../../workers/lib/keys'
+import type { Built } from '../../workers/schedule/build'
 import type { Tick } from '../../workers/lib/tick'
 import { healthCard, mapCard, mapTitles, png, type MapView } from './og'
 
@@ -168,6 +170,47 @@ async function tracksFile(bucket: R2Bucket, key: string): Promise<Response> {
   })
 }
 
+const SCHEDULE_API = '/api/schedule'
+
+/** Enough of R2 for `scheduleResponse` */
+export interface Bucket {
+  get(key: string): Promise<{ body: ReadableStream, httpEtag: string, json<T>(): Promise<T> } | null>
+}
+
+/**
+ * `/api/schedule`: every build of the statewide schedule products (`../../workers/schedule`), newest first, with the
+ * latest products' addresses. `/api/schedule/{id}/{product}.json`: one build's product; `latest` for the newest build.
+ * Null for any other path.
+ */
+export async function scheduleResponse(bucket: Bucket, path: string): Promise<Response | null> {
+  const builds = async () => await (await bucket.get(SCHEDULE_INDEX))?.json<Built[]>() ?? []
+  if (path === SCHEDULE_API) {
+    const all = await builds()
+    return Response.json({
+      about: 'Statewide products from NJ TRANSIT\'s schedules, rebuilt for each new version: https://github.com/hudcostreets/njt#using-the-data-elsewhere',
+      latest: all[0]?.id ?? null,
+      products: Object.fromEntries(SCHEDULE_PRODUCTS.map(p => [p, `${SCHEDULE_API}/latest/${p}.json`])),
+      builds: all,
+    }, { headers: { 'cache-control': 'public, max-age=300', ...ANY_SITE } })
+  }
+  const m = path.match(/^\/api\/schedule\/([^/]+)\/([a-z-]+)\.json$/)
+  if (!m || !SCHEDULE_PRODUCTS.includes(m[2] as ScheduleProduct)) return null
+  const latest = m[1] === 'latest'
+  const id = latest ? (await builds())[0]?.id : m[1]
+  const file = id && await bucket.get(scheduleKey(id, m[2] as ScheduleProduct))
+  if (!file) return new Response('Not found\n', { status: 404, headers: ANY_SITE })
+  return new Response(file.body, {
+    headers: {
+      'content-type': 'application/json',
+      // A build's files don't change; `latest` moves when a new schedule version is built
+      'cache-control': `public, max-age=${latest ? 3600 : 86400}`,
+      etag: file.httpEtag,
+      'x-schedule-build': id,
+      ...ANY_SITE,
+    },
+  })
+}
+
 async function cached(request: Request, ctx: ExecutionContext, make: () => Promise<Response>): Promise<Response> {
   const hit = await caches.default.match(request)
   if (hit) return hit
@@ -190,6 +233,9 @@ export default {
     }
     if (url.pathname === '/api/tracks') {
       return cached(request, ctx, async () => Response.json(await tracksIndex(env.BUCKET), { headers: { 'cache-control': 'public, max-age=300', ...ANY_SITE } }))
+    }
+    if (url.pathname === SCHEDULE_API || url.pathname.startsWith(`${SCHEDULE_API}/`)) {
+      return cached(request, ctx, async () => await scheduleResponse(env.BUCKET, url.pathname) ?? new Response('Not found\n', { status: 404, headers: ANY_SITE }))
     }
     const hour = url.pathname.match(/^\/api\/tracks\/(\d{4}-\d{2}-\d{2}\/\d{2})$/)
     if (hour) return tracksFile(env.BUCKET, `${TRACKS_PREFIX}${hour[1]}.bin.gz`)
