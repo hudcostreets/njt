@@ -7,5 +7,5 @@ route_id,service_id,trip_id,trip_headsign,direction_id,block_id,shape_id
 1,"S","105","NEW YORK PENN STATION",0,"",10
 3,"W","301","NEW YORK PENN STATION",0,"",30
 2,"W","201","HOBOKEN",0,"",20
-2,"W","202","LIBERTY STATE PARK",1,"",21
+4,"W","202","LIBERTY STATE PARK",1,"",21
 2,"H","203","HOBOKEN",0,"",20

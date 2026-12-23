@@ -150,11 +150,13 @@ test('railStations', async () => {
 		{ id: '6', name: 'Liberty State Park', kind: 'light', at: [-74.05582, 40.70851], trips: 2, lines: [HBLR] },
 		{ id: '7', name: 'Plainfield, NJ', kind: 'rail', at: [-74.42, 40.618], trips: 1, lines: [RARV] },
 	]);
-	// The NEC's three shapes are one run of stops plus Metropark: only the longest is drawn
+	// The NEC's three shapes are one run of stops plus Metropark: only the longest is drawn. HBLR runs under two route
+	// ids (2 and 4), as some lines do, so each of its lines counts both routes' trains
 	expect(lines).toEqual([
-		{ route: '1', name: NEC, kind: 'rail', path: [[-73.9924, 40.75], [-74.0758, 40.7612], [-74.1646, 40.7342], [-74.3297, 40.5683]] },
-		{ route: '2', name: HBLR, kind: 'light', path: [[-74.0558, 40.7085], [-74.0426, 40.72], [-74.0293, 40.7351]] },
-		{ route: '3', name: RARV, kind: 'rail', path: [[-74.42, 40.618], [-74.1646, 40.7342], [-74.0758, 40.7612], [-73.9924, 40.75]] },
+		{ route: '1', name: NEC, kind: 'rail', trips: 5, path: [[-73.9924, 40.75], [-74.0758, 40.7612], [-74.1646, 40.7342], [-74.3297, 40.5683]] },
+		{ route: '2', name: HBLR, kind: 'light', trips: 2, path: [[-74.0558, 40.7085], [-74.0426, 40.72], [-74.0293, 40.7351]] },
+		{ route: '3', name: RARV, kind: 'rail', trips: 1, path: [[-74.42, 40.618], [-74.1646, 40.7342], [-74.0758, 40.7612], [-73.9924, 40.75]] },
+		{ route: '4', name: HBLR, kind: 'light', trips: 2, path: [[-74.0293, 40.7351], [-74.0558, 40.7085]] },
 	]);
 });
 

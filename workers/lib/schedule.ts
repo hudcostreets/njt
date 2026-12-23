@@ -204,6 +204,8 @@ export interface RailLine {
 	route: string;
 	name: string;
 	kind: Kind;
+	/** Trains on the day under this line's name: some lines run under two route ids */
+	trips: number;
 	path: [number, number][];
 }
 
@@ -218,9 +220,12 @@ export async function railStations(zip: GtfsZip, day: string): Promise<{ station
 	if (!trips.size) throw new Error(`No rail trips on ${day}`);
 	const atStop = new Map<string, { trips: Set<string>; routes: Set<string> }>();
 	const stopsOf = new Map<string, Map<string, Set<string>>>();
+	const named = new Map<string, Set<string>>();
 	for await (const [trip, stop] of zip.pick('stop_times.txt', ['trip_id', 'stop_id'] as const)) {
 		const t = trips.get(trip);
 		if (!t) continue;
+		const name = lineName.get(t.route)!;
+		named.set(name, (named.get(name) ?? new Set()).add(trip));
 		const s = atStop.get(stop) ?? { trips: new Set(), routes: new Set() };
 		s.trips.add(trip);
 		s.routes.add(t.route);
@@ -252,7 +257,8 @@ export async function railStations(zip: GtfsZip, day: string): Promise<{ station
 	const lines = chosen.map(({ route, shape }) => {
 		const path = shapes.get(shape);
 		if (!path) throw new Error(`Rail shape ${shape} (route ${route}) isn't in shapes.txt`);
-		return { route, name: lineName.get(route)!, kind: (light.has(route) ? 'light' : 'rail') as Kind, path };
+		const name = lineName.get(route)!;
+		return { route, name, kind: (light.has(route) ? 'light' : 'rail') as Kind, trips: named.get(name)!.size, path };
 	});
 	return { stations, lines };
 }

@@ -44,7 +44,7 @@ Built by `njt-schedule` from the latest bus (G2) and rail schedules, for an ordi
 
 | Name | What |
 |---|---|
-| [`rail-stations`](https://njt.hccs.dev/api/schedule/latest/rail-stations.json) | rail and light rail stations (`id`, `name`, `kind`, `at`, `trips` that weekday, `lines`), and each line's shapes, one per distinct run of stops |
+| [`rail-stations`](https://njt.hccs.dev/api/schedule/latest/rail-stations.json) | rail and light rail stations (`id`, `name`, `kind`, `at`, `trips` that weekday, `lines`), and each line's shapes, one per distinct run of stops, with `trips`: trains that weekday under the line's name (some lines run under two route ids) |
 | [`rail-times`](https://njt.hccs.dev/api/schedule/latest/rail-times.json) | each station's departures on the weekday, Saturday and Sunday, by direction: terminals (`to`), departures in minutes after midnight (`t`), each one's terminal (`e`) and the median ride to the main one (`mins`) |
 | [`bus-map`](https://njt.hccs.dev/api/schedule/latest/bus-map.json) | bus routes' shapes with their buses that weekday, and every stop as `[lon, lat, midday buses an hour, buses that day]`; midday is 9am–4pm |
 | [`bus-stops`](https://njt.hccs.dev/api/schedule/latest/bus-stops.json) | the same stops with their `stop_id`s, each route's name and buses, and each route's distinct sets of stops with how many buses make them, so a region's routes and buses can be counted |
