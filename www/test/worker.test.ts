@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 // `og.ts` draws the cards; these tests only need its titles
 vi.mock('workers-og', () => ({ ImageResponse: Response }))
-const { mapView, ogMeta, scheduleResponse } = await import('../worker/index')
+const { mapView, ogMeta, scheduleResponse, serveAsset } = await import('../worker/index')
 
 const meta = (path: string) => {
   const { title, image, noindex } = ogMeta(new URL(path, 'https://njt.hccs.dev'), 'v1')
@@ -79,6 +79,28 @@ describe('/api/schedule', () => {
       { status: 404, build: null, cache: null, cors: '*', body: 'Not found\n' },
       null,
       null,
+    ])
+  })
+})
+
+describe('/assets/*', () => {
+  const assets = {
+    async fetch(input: string | Request) {
+      const { pathname } = new URL(typeof input === 'string' ? input : input.url)
+      // The asset server's SPA fallback answers a missing file with `index.html`
+      return pathname === '/assets/index-abc123.js'
+        ? new Response('export {}', { headers: { 'content-type': 'text/javascript', 'cache-control': 'public, max-age=31536000, immutable' } })
+        : new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } })
+    },
+  }
+  const get = async (path: string) => {
+    const res = await serveAsset(new Request(`https://njt.hccs.dev${path}`), assets)
+    return { status: res.status, type: res.headers.get('content-type'), cache: res.headers.get('cache-control'), body: await res.text() }
+  }
+  it('passes a build file through, and makes a missing one a 404 nothing caches', async () => {
+    expect(await Promise.all(['/assets/index-abc123.js', '/assets/MapPage-0000missing.js'].map(get))).toEqual([
+      { status: 200, type: 'text/javascript', cache: 'public, max-age=31536000, immutable', body: 'export {}' },
+      { status: 404, type: 'text/plain', cache: 'no-store', body: 'not found' },
     ])
   })
 })

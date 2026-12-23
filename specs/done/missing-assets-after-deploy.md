@@ -58,3 +58,15 @@ So a browser that asks for a chunk the server doesn't have gets `index.html`, ma
 - In Chrome, block one lazy page's chunk the first time it's requested. The page should then load twice and render. DevTools' request blocking works for this, or a Playwright `page.route` as in hbt's `assets.spec.ts`.
 
 [hbt fix]: https://github.com/hudcostreets/hudson-transit/commit/b443186
+
+## Outcome (2026-12-23)
+
+Both requirements, as specified:
+- `www/wrangler.jsonc`: `/assets/*` is in `run_worker_first` (the comment above it updated). `www/worker/index.ts`: `fetch` starts with `serveAsset`, which takes the assets binding rather than `env`, so a unit test can pass a fake one.
+- `www/src/main.tsx`: the `vite:preloadError` reload, as above.
+
+Checks:
+- `www/test/worker.test.ts`: a build file passes through with its headers; a missing one (the fake asset server answers it with HTML) is a 404, `text/plain`, `no-store`.
+- Against `wrangler dev` serving the build: the entry script returned 200, `text/javascript`, `public, max-age=31536000, immutable`; `/assets/MapPage-0000missing.js` a 404, `text/plain`, `no-store`.
+- Playwright (system Chrome) aborted the `/data` page's lazy chunk the first time it was requested: the chunk was requested twice, the page loaded twice and rendered, and `sessionStorage` held `preload-reload`. The script isn't committed; njt has no e2e tests yet.
+- The same checks on njt.hccs.dev after the next deploy.

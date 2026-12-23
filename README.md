@@ -15,6 +15,8 @@ pnpm dev:worker   # the API (port 8467), reading the live bucket; /replay, /file
 
 `pnpm test`, `pnpm lint` and `pnpm typecheck:worker` check it; `pnpm deploy:worker` builds and deploys it.
 
+A build file that's missing, as when a page from a new deploy asks an edge still serving the old one, is a 404 that nothing caches, not the app's `index.html`; and a page whose lazy chunk fails to load reloads once (at most once a minute).
+
 `scripts/movie.mjs` records `/replay` as an MP4 (it needs Chrome, ffmpeg and both servers above). Times are Eastern:
 
 ```bash

@@ -1,6 +1,7 @@
 /**
  * The site's Worker (Workers + static assets): serves the app from `env.ASSETS`, rewriting each page's title and
  * link-preview tags for its URL. Also:
+ * - `/assets/*`: the build's hashed files, or a 404 nothing caches (`serveAsset`)
  * - `/api/files/*`: `@rdub/file-tree` list/get over the R2 bucket `njt`, behind `/files/*`
  * - `/api/health`: the latest health check, hourly history and schedule versions, behind `/health`
  * - `/api/tracks`, `/api/tracks/{date}/{hour}`: bus movement, behind `/replay`
@@ -9,7 +10,7 @@
  *
  * Any site may read the `/api/` responses, and `/data/*` (`_headers`).
  *
- * `run_worker_first` (`wrangler.jsonc`) sends only those paths here; other static files skip it. Read-only: everything
+ * `run_worker_first` (`wrangler.jsonc`) sends only those paths and the pages here; other static files skip it. Read-only: everything
  * in the bucket is written by `../../workers`.
  */
 import { createHandlers } from '@rdub/file-tree/server'
@@ -170,6 +171,20 @@ async function tracksFile(bucket: R2Bucket, key: string): Promise<Response> {
   })
 }
 
+/** Enough of `env.ASSETS` for `serveAsset` */
+export interface Assets {
+  fetch(input: string | Request): Promise<Response>
+}
+
+/** A hashed build file, or a 404 nothing caches. The asset server answers a missing file with `index.html` (the SPA
+ *  fallback), and `_headers` marks every `/assets/*` response `immutable` for a year: a browser asking for a new chunk
+ *  before a deploy reached its edge would keep HTML as that chunk. From hbt (`b443186`). */
+export async function serveAsset(request: Request, assets: Assets): Promise<Response> {
+  const response = await assets.fetch(request)
+  if (!(response.headers.get('content-type') ?? '').includes('text/html')) return response
+  return new Response('not found', { status: 404, headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } })
+}
+
 const SCHEDULE_API = '/api/schedule'
 
 /** Enough of R2 for `scheduleResponse` */
@@ -224,6 +239,7 @@ const setContent = (value: string): HTMLRewriterElementContentHandlers => ({ ele
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url)
+    if (url.pathname.startsWith('/assets/')) return serveAsset(request, env.ASSETS)
     if (url.pathname.startsWith(`${FILES_API}/`)) {
       const handlers = createHandlers(R2Store(env.BUCKET, { prefixes: FILES_PREFIXES, bucketName: 'njt' }), { basePath: FILES_API, corsOrigin: '*' })
       return await handlers.handle(request) ?? new Response('Not found\n', { status: 404 })
