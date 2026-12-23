@@ -14,6 +14,7 @@ const PageBody = {
   map: lazy(() => import('./pages/MapPage')),
   routes: lazy(() => import('./pages/RoutesPage')),
   replay: lazy(() => import('./pages/ReplayPage')),
+  data: lazy(() => import('./pages/DataPage')),
   files: lazy(() => import('./pages/FilesPage')),
   health: lazy(() => import('./pages/HealthPage')),
   brt: lazy(() => import('./pages/BrtPage')),

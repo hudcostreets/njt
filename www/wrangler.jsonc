@@ -13,7 +13,7 @@
     "not_found_handling": "single-page-application",
     // Page routes (for title / link-preview tags), cards, the API, and the build's hashed files (a missing one is a 404,
     // not the SPA's `index.html`: `serveAsset`); other static files, such as `/data/*`, skip the Worker
-    "run_worker_first": ["/", "/routes", "/replay", "/files", "/files/*", "/health", "/brt", "/og/*", "/api/*", "/assets/*"],
+    "run_worker_first": ["/", "/routes", "/replay", "/data", "/files", "/files/*", "/health", "/brt", "/og/*", "/api/*", "/assets/*"],
   },
   // `remote`: `wrangler dev` reads the live bucket too. The Worker never writes.
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "njt", "remote": true }],

@@ -2,7 +2,7 @@
  * The site's Worker (Workers + static assets): serves the app from `env.ASSETS`, rewriting each page's title and
  * link-preview tags for its URL. Also:
  * - `/assets/*`: the build's hashed files, or a 404 nothing caches (`serveAsset`)
- * - `/api/files/*`: `@rdub/file-tree` list/get over the R2 bucket `njt`, behind `/files/*`
+ * - `/api/files/*`: `@rdub/file-tree` list/get over the R2 bucket `njt`, plus `data/` (`/data/*`), behind `/files/*`
  * - `/api/health`: the latest health check, hourly history and schedule versions, behind `/health`
  * - `/api/tracks`, `/api/tracks/{date}/{hour}`: bus movement, behind `/replay`
  * - `/api/schedule`, `/api/schedule/{build|latest}/{product}.json`: statewide schedule products, for other sites
@@ -10,9 +10,10 @@
  *
  * Any site may read the `/api/` responses, and `/data/*` (`_headers`).
  *
- * `run_worker_first` (`wrangler.jsonc`) sends only those paths and the pages here; other static files skip it. Read-only: everything
- * in the bucket is written by `../../workers`.
+ * `run_worker_first` (`wrangler.jsonc`) sends only those paths and the pages here; other static files skip it.
+ * Read-only: everything in the bucket is written by `../../workers`.
  */
+import { type Entry, NotFoundError, type Store } from '@rdub/file-tree'
 import { createHandlers } from '@rdub/file-tree/server'
 import { R2Store } from '@rdub/file-tree/stores/r2'
 import { PERIODS, type Period } from '../src/lib/corridors'
@@ -20,6 +21,7 @@ import type { DayHistory, Health, HealthPayload } from '../src/lib/health'
 import { pageOf } from '../src/lib/pages'
 import { pageSection, SECTION_KEY } from '../src/lib/sections'
 import type { TracksIndex } from '../src/lib/replay'
+import { DATA_FILES, DATA_INDEX, type DataFile } from '../src/lib/dataFiles'
 import { FEEDS, minuteStr, parseTracksKey, SCHEDULE_INDEX, scheduleKey, SCHEDULE_PRODUCTS, type ScheduleProduct, TRACKS_PREFIX, tracksKey } from '../../workers/lib/keys'
 import type { Built } from '../../workers/schedule/build'
 import type { Tick } from '../../workers/lib/tick'
@@ -32,8 +34,10 @@ interface Env {
 }
 
 const FILES_API = '/api/files'
-/** What `/files` shows. `state/` (the Workers' scratch) isn't listed. */
+/** What `/files` shows from the bucket. `state/` (the Workers' scratch) isn't listed. */
 const FILES_PREFIXES = ['wal/', 'static/', 'derived/', 'ticks/', 'heartbeat/', 'history/']
+/** `/files`' folder of the files at `/data/*` */
+const DATA_DIR = 'data/'
 const SITE_TITLE = 'NJT data'
 const HISTORY_DAYS = 14
 const ANY_SITE = { 'access-control-allow-origin': '*' }
@@ -103,11 +107,17 @@ export function ogMeta(url: URL, version: string): OgMeta {
   if (page === 'files') {
     const path = decodeURIComponent(url.pathname.replace(/^\/files\/?/, '')).replace(/\/+$/, '')
     return {
-      title: path ? `${path} — ${SITE_TITLE}` : `Raw data — ${SITE_TITLE}`,
-      description: 'Every bus position, trip update, service alert and schedule NJ TRANSIT has published since December 19, 2026, as received.',
+      title: path ? `${path} — ${SITE_TITLE}` : `Files — ${SITE_TITLE}`,
+      description: 'Every bus position, trip update, service alert and schedule NJ TRANSIT has published since December 19, 2026, as received, and the cleaned ridership and frequency data this site shows.',
       url: link,
       ...image,
     }
+  }
+  if (page === 'data') return {
+    title: `${section?.title ?? 'Where to find the data'} — ${SITE_TITLE}`,
+    description: 'NJ TRANSIT and PATH ridership and service data, cleaned and ready to use: what this site keeps, what others have published, and what is still only on paper.',
+    url: link,
+    ...image,
   }
   return {
     title: section && section.id !== 'map' ? `${section.title} — ${SITE_TITLE}` : `${title} — ${SITE_TITLE}`,
@@ -171,7 +181,7 @@ async function tracksFile(bucket: R2Bucket, key: string): Promise<Response> {
   })
 }
 
-/** Enough of `env.ASSETS` for `serveAsset` */
+/** Enough of `env.ASSETS` for `serveAsset` and `siteData` */
 export interface Assets {
   fetch(input: string | Request): Promise<Response>
 }
@@ -183,6 +193,51 @@ export async function serveAsset(request: Request, assets: Assets): Promise<Resp
   const response = await assets.fetch(request)
   if (!(response.headers.get('content-type') ?? '').includes('text/html')) return response
   return new Response('not found', { status: 404, headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } })
+}
+
+/** The files at `/data/*` as a file-tree `Store`: those `/data/index.json` lists (`scripts/data.ts`), since the asset
+ *  server can't list a directory. They're a few MB at most, so a range is cut from the whole file. */
+export function siteData(assets: Assets, origin: string): Store {
+  const index = async () => (await (await assets.fetch(`${origin}/data/${DATA_INDEX}`)).json()) as DataFile[]
+  return {
+    async list(prefix) {
+      if (prefix !== '') return { entries: [] }
+      return { entries: (await index()).map(({ name, size, updated }) => ({ key: name, size, lastModified: updated, isDir: false })) }
+    },
+    async get(path, range) {
+      if (!(path in DATA_FILES)) throw new NotFoundError(`${DATA_DIR}${path}`)
+      const response = await assets.fetch(`${origin}/data/${path}`)
+      // The SPA fallback answers a file missing from the deploy
+      if (!response.ok || (response.headers.get('content-type') ?? '').includes('text/html')) throw new NotFoundError(`${DATA_DIR}${path}`)
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      return {
+        bytes: range ? bytes.slice(range.offset, range.offset + range.length) : bytes,
+        totalSize: bytes.length,
+        contentType: response.headers.get('content-type') ?? undefined,
+      }
+    },
+    capabilities: { range: true },
+  }
+}
+
+/** `/files`: the bucket's archive, with `data` (`siteData`) as one more top-level folder, so the archive's paths stay
+ *  as they are in the bucket */
+export function filesStore(archive: Store, data: Store): Store {
+  const inData = (path: string) => path === DATA_DIR.slice(0, -1) || path.startsWith(DATA_DIR)
+  const byKey = (a: Entry, b: Entry) => a.key.localeCompare(b.key)
+  return {
+    async list(prefix, opts) {
+      if (prefix === '') {
+        const { entries } = await archive.list('', opts)
+        return { entries: [...entries, { key: DATA_DIR, isDir: true }].sort(byKey) }
+      }
+      if (!inData(prefix)) return archive.list(prefix, opts)
+      const { entries, cursor } = await data.list(prefix.slice(DATA_DIR.length), opts)
+      return { entries: entries.map(e => ({ ...e, key: `${DATA_DIR}${e.key}` })), ...cursor && { cursor } }
+    },
+    get: (path, range) => inData(path) ? data.get(path.slice(DATA_DIR.length), range) : archive.get(path, range),
+    capabilities: { range: true },
+  }
 }
 
 const SCHEDULE_API = '/api/schedule'
@@ -241,7 +296,8 @@ export default {
     const url = new URL(request.url)
     if (url.pathname.startsWith('/assets/')) return serveAsset(request, env.ASSETS)
     if (url.pathname.startsWith(`${FILES_API}/`)) {
-      const handlers = createHandlers(R2Store(env.BUCKET, { prefixes: FILES_PREFIXES, bucketName: 'njt' }), { basePath: FILES_API, corsOrigin: '*' })
+      const store = filesStore(R2Store(env.BUCKET, { prefixes: FILES_PREFIXES, bucketName: 'njt' }), siteData(env.ASSETS, url.origin))
+      const handlers = createHandlers(store, { basePath: FILES_API, corsOrigin: '*' })
       return await handlers.handle(request) ?? new Response('Not found\n', { status: 404 })
     }
     if (url.pathname === '/api/health') {

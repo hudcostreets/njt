@@ -27,6 +27,13 @@ export const PAGE_SECTIONS: Record<Page, readonly Section[]> = {
     { id: 'replay', code: 'w', title: 'Watch the buses' },
     { id: 'about-replay', code: 'd', title: 'About this replay' },
   ],
+  data: [
+    { id: 'bus', code: 'u', title: 'Bus data' },
+    { id: 'rail', code: 'i', title: 'Rail data' },
+    { id: 'light-rail', code: 'g', title: 'Light rail data' },
+    { id: 'path', code: 'k', title: 'PATH data' },
+    { id: 'about-data', code: 'e', title: 'About this list' },
+  ],
   files: [],
   brt: [
     { id: 'lines', code: 'l', title: 'Draft BRT lines' },

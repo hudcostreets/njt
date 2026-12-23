@@ -36,13 +36,16 @@ importers:
         version: 9.4.3
       '@rdub/file-tree':
         specifier: https://github.com/runsascoded/file-tree#ca0c1d8a2b9234e0084655182605e197b9a11d10
-        version: https://codeload.github.com/runsascoded/file-tree/tar.gz/ca0c1d8a2b9234e0084655182605e197b9a11d10(jq-web@0.6.2)(react-dom@19.3.1(react@19.3.1))(react-router-dom@7.18.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(use-prms@https://codeload.github.com/runsascoded/use-prms/tar.gz/9f401bc19fcd3313062d6c55d0d91c8257295b20(react@19.3.1)(vue@3.5.48(typescript@5.9.3)))
+        version: https://codeload.github.com/runsascoded/file-tree/tar.gz/ca0c1d8a2b9234e0084655182605e197b9a11d10(hyparquet@1.35.3)(jq-web@0.6.2)(react-dom@19.3.1(react@19.3.1))(react-router-dom@7.18.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(use-prms@https://codeload.github.com/runsascoded/use-prms/tar.gz/9f401bc19fcd3313062d6c55d0d91c8257295b20(react@19.3.1)(vue@3.5.48(typescript@5.9.3)))
       '@tanstack/react-query':
         specifier: ^5.102.3
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
       gtfs-realtime-bindings:
         specifier: ^3.0.0
         version: 3.0.0
+      hyparquet:
+        specifier: ^1.35.3
+        version: 1.35.3
       jq-web:
         specifier: ^0.6.2
         version: 0.6.2
@@ -2510,6 +2513,9 @@ packages:
   humanize-ms@1.2.1:
     resolution: {integrity: sha512-Fl70vYtsAFb/C06PTS9dZBo7ihau+Tu/DNCk/OyHhea07S+aeMWpFFkUaXRa8fI+ScZbEI8dfSxwY7gxZ9SAVQ==}
 
+  hyparquet@1.35.3:
+    resolution: {integrity: sha512-iBBq9l7g5oVRDO7y9x0/Sst8/hcH3NSNuJ2lsIiDDasi3eRFsKK89pjv6gDjZSShWsHjdH7MW0HjtqvXZyRWRQ==}
+
   iconv-lite@0.4.24:
     resolution: {integrity: sha512-v3MXnZAcvnywkTUEZomIActle7RXXeedOR31wwl7VlyoXO4Qi9arvSenNQWne1TcRwhCL1HwLI21bEqdpj8/rA==}
     engines: {node: '>=0.10.0'}
@@ -4781,10 +4787,11 @@ snapshots:
 
   '@probe.gl/stats@4.1.2': {}
 
-  '@rdub/file-tree@https://codeload.github.com/runsascoded/file-tree/tar.gz/ca0c1d8a2b9234e0084655182605e197b9a11d10(jq-web@0.6.2)(react-dom@19.3.1(react@19.3.1))(react-router-dom@7.18.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(use-prms@https://codeload.github.com/runsascoded/use-prms/tar.gz/9f401bc19fcd3313062d6c55d0d91c8257295b20(react@19.3.1)(vue@3.5.48(typescript@5.9.3)))':
+  '@rdub/file-tree@https://codeload.github.com/runsascoded/file-tree/tar.gz/ca0c1d8a2b9234e0084655182605e197b9a11d10(hyparquet@1.35.3)(jq-web@0.6.2)(react-dom@19.3.1(react@19.3.1))(react-router-dom@7.18.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(use-prms@https://codeload.github.com/runsascoded/use-prms/tar.gz/9f401bc19fcd3313062d6c55d0d91c8257295b20(react@19.3.1)(vue@3.5.48(typescript@5.9.3)))':
     dependencies:
       aws4fetch: 1.0.20
     optionalDependencies:
+      hyparquet: 1.35.3
       jq-web: 0.6.2
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
@@ -6248,6 +6255,8 @@ snapshots:
   humanize-ms@1.2.1:
     dependencies:
       ms: 2.1.3
+
+  hyparquet@1.35.3: {}
 
   iconv-lite@0.4.24:
     dependencies:

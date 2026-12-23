@@ -5,15 +5,15 @@
 Kitchen-sink for exploring NJ Transit data (bus, light rail, commuter rail).
 
 ## Site
-[`www/`](www): a map of how often buses run and where people ride, a route map with every route side by side, a replay of where every bus went, a browser for the raw archive, and the archive's health. Vite + React, served by a Cloudflare Worker that also draws the link-preview cards.
+[`www/`](www): a map of how often buses run and where people ride, a route map with every route side by side, a replay of where every bus went, a [list of NJ TRANSIT and PATH data by mode][data page] (here and elsewhere), a browser for the archive and the cleaned files, and the archive's health. Vite + React, served by a Cloudflare Worker that also draws the link-preview cards.
 
 ```bash
 cd www && pnpm install
 pnpm dev          # http://localhost:8466
-pnpm dev:worker   # the API (port 8467), reading the live bucket; /replay, /files and /health need it
+pnpm dev:worker   # the API (port 8467), reading the live bucket; /replay, /files and /health need it. Serves the last `pnpm build`
 ```
 
-`pnpm test`, `pnpm lint` and `pnpm typecheck:worker` check it; `pnpm deploy:worker` builds and deploys it.
+`pnpm test`, `pnpm lint` and `pnpm typecheck:worker` check it; `pnpm deploy:worker` builds and deploys it. `pnpm data` copies the cleaned files (`src/lib/dataFiles.ts`) into `dist/data/` and lists them in `dist/data/index.json`, which `/files` reads for its `data/` folder.
 
 A build file that's missing, as when a page from a new deploy asks an edge still serving the old one, is a 404 that nothing caches, not the app's `index.html`; and a page whose lazy chunk fails to load reloads once (at most once a minute).
 
@@ -30,8 +30,9 @@ Any site or script can read these from `https://njt.hccs.dev`:
 |---|---|
 | [`/data/corridors.geojson`](https://njt.hccs.dev/data/corridors.geojson) | scheduled buses an hour on each Hudson County street, by direction and time of day ([about](#bus-frequency-map)) |
 | [`/data/stops.geojson`](https://njt.hccs.dev/data/stops.geojson), [`/data/routes.json`](https://njt.hccs.dev/data/routes.json) | riders by stop, and by route and month ([about](ridership/README.md)) |
+| [`/data/stops.csv`](https://njt.hccs.dev/data/stops.csv), [`/data/routes.csv`](https://njt.hccs.dev/data/routes.csv) | the same as flat tables: a row per stop and route, and per route and month |
 | [`/api/health`](https://njt.hccs.dev/api/health) | the archive's health; `schedules` lists every schedule version saved, with its `key` |
-| [`/api/files/get?path=…`](https://njt.hccs.dev/api/files/get?path=history/2026-12-19.json) | any file in the [raw archive](https://njt.hccs.dev/files), such as a schedule's `key` |
+| [`/api/files/get?path=…`](https://njt.hccs.dev/api/files/get?path=history/2026-12-19.json) | any file in [Files](https://njt.hccs.dev/files), such as a schedule's `key` |
 | [`/api/tracks`](https://njt.hccs.dev/api/tracks), `/api/tracks/{date}/{hour}` | every bus's movement, by UTC hour ([format](workers/lib/tracks.ts)) |
 | `/api/files/get?path=derived/{table}/v1/{date}/{HH}.parquet` | trips, stop predictions and alerts, by UTC hour ([columns](specs/gtfs-archive.md#tables)) |
 | [`/api/schedule`](https://njt.hccs.dev/api/schedule) | statewide products from the latest schedules, rebuilt for each new version ([below](#statewide-schedule-products)) |
@@ -136,6 +137,7 @@ The code is [MIT](LICENSE). That doesn't cover the data, which comes from NJ TRA
 [`rail_data.zip`]: https://www.njtransit.com/rail_data.zip
 [tl-bus]: https://www.transit.land/feeds/f-dr5-nj~transit~bus
 [health]: https://njt-monitor.hccs-ctbk.workers.dev/health
+[data page]: https://njt.hccs.dev/data
 [terms]: https://developer.njtransit.com/terms/
 [reg]: https://developer.njtransit.com/registration/
 [busdata-pdf]: https://developer.njtransit.com/registration/files/NJTRANSIT_BUSDATA_V1.pdf

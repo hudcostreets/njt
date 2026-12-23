@@ -441,6 +441,23 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
 }
 #schedules > .muted { text-align: center; font-size: 0.85rem; }
 
+// `/data`
+.catalog-intro { text-align: center; p { color: var(--text-muted); text-wrap: balance; } }
+.catalog {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.92rem;
+  th { text-align: left; font-weight: 400; font-size: 0.8rem; color: var(--text-muted); }
+  th, td { padding: 0.5rem 1rem 0.5rem 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .what { width: 34%; }
+  .covers { width: 22%; }
+  .source { width: 20%; color: var(--text-muted); }
+  .holder { display: block; font-weight: 600; color: var(--text); text-decoration: none; &:hover { text-decoration: underline; } }
+  .links { display: flex; flex-wrap: wrap; gap: 0.1rem 0.75rem; }
+  // Not extracted yet
+  tr.drive .what { color: var(--text-muted); }
+}
+
 @media (max-width: 640px) {
   .app { padding: 0 0.75rem; }
   main h1 { font-size: 1.4rem; }
@@ -452,6 +469,15 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   .segment-card { inset: auto 0 0 !important; width: auto; max-width: none; border-radius: 12px 12px 0 0; border-width: 1px 0 0; &.pinned { max-height: 60%; } }
   .streets td:first-child { width: 52%; padding-right: 0.5rem; }
   .files-intro dl { grid-template-columns: minmax(0, 1fr); gap: 0; dd { margin-bottom: 0.6rem; } }
+  // A card per row
+  .catalog {
+    thead { display: none; }
+    tr { display: grid; gap: 0.2rem; padding: 0.6rem 0; border-bottom: 1px solid var(--border); }
+    td { display: block; width: auto !important; padding: 0; border: 0; }
+    .what { font-weight: 600; }
+    .holder { display: inline; margin-right: 0.75rem; }
+    .where { display: flex; flex-wrap: wrap; gap: 0.1rem 0; }
+  }
   .coverage { gap: 1px; .day { font-size: 0.7rem; padding-right: 0.3rem; } }
 }
 
