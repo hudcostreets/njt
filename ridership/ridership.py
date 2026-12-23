@@ -5,7 +5,7 @@
 # ///
 """NJ TRANSIT bus ridership by stop and by route, from files released under OPRA (see README.md).
 
-`fetch` downloads the source files, `build` writes `stops.geojson` and `routes.json`, `top` ranks stops or streets. `build` needs `pdftotext` (poppler) on `$PATH`.
+`fetch` downloads the source files, `build` writes `stops.geojson` and `routes.json` (and their CSV copies, as `csv` does), `top` ranks stops or streets. `build` needs `pdftotext` (poppler) on `$PATH`.
 """
 import csv
 import json
@@ -37,6 +37,8 @@ DEFAULT_PUBLIC = ROOT / "tmp/gtfs/bus_data.zip"
 DEFAULT_BOUNDARY = ROOT / "corridors/hudson.geojson"
 STOPS_OUT = HERE / "stops.geojson"
 ROUTES_OUT = HERE / "routes.json"
+STOPS_CSV = HERE / "stops.csv"
+ROUTES_CSV = HERE / "routes.csv"
 
 # Local name → (Google Drive file id, sha256)
 FILES = {
@@ -264,6 +266,46 @@ def routes_json(routes: dict[str, dict]) -> dict:
     )
 
 
+def write_csvs(
+    routes_json: Path,
+    stops_geojson: Path,
+    routes_csv: Path,
+    stops_csv: Path,
+) -> None:
+    """Flat copies of the outputs, for spreadsheets: a row per route and month, and a row per stop and route."""
+    doc = json.loads(routes_json.read_text())
+    flags = {**{m: "excluded" for m in doc["excluded"]}, **{m: "suspect" for m in doc["suspect"]}}
+    with routes_csv.open("w", newline="") as f:
+        out = csv.writer(f, lineterminator="\n")
+        out.writerow(["route", "carriers", "month", *DAYS, "total", "flag"])
+        rows = 0
+        for route, r in doc["routes"].items():
+            for year, months in r["by_month"].items():
+                for i in range(12):
+                    values = [months[k][i] for k in (*DAYS, "total")]
+                    if all(v is None for v in values):
+                        continue
+                    month = f"{year}-{i + 1:02}"
+                    out.writerow([route, "; ".join(r["carriers"]), month, *values, flags.get(month, "")])
+                    rows += 1
+    err(f"{routes_csv}: {rows:,} route-months, {routes_csv.stat().st_size:,} bytes")
+
+    features = json.loads(stops_geojson.read_text())["features"]
+    place = ["source", "stop_code", "name", "source_name", "town", "street", "at", "dir", "hudson"]
+    with stops_csv.open("w", newline="") as f:
+        out = csv.writer(f, lineterminator="\n")
+        out.writerow([*place, "lon", "lat", "route", *(f"{d}_{k}" for d in DAYS for k in ("on", "off"))])
+        rows = 0
+        for feat in features:
+            p = feat["properties"]
+            lon, lat = feat["geometry"]["coordinates"]
+            for r in p["routes"]:
+                counts = [v for d in DAYS for v in (r.get(d) or [None, None])]
+                out.writerow([*(p[k] for k in place), lon, lat, r["route"], *counts])
+                rows += 1
+    err(f"{stops_csv}: {rows:,} stop-routes, {stops_csv.stat().st_size:,} bytes")
+
+
 def feature(stop: Stop, row: dict[str, str], feed: str, hudson: bool) -> dict:
     props = dict(source=stop.source, stop_code=stop.code, name=row["stop_name"].rstrip("#"), source_name=stop.name, town=stop.town, street=stop.street, at=stop.at, dir=stop.heading, hudson=hudson, coords_from=feed)
     for day in DAYS:
@@ -357,6 +399,22 @@ def build(
     routes_out.write_text(f'{json.dumps(doc)[:-1]},"routes":{{\n{lines}\n}}}}\n')
     err(f"Route averages vs. monthly totals: {agreement['within_5pct']:,} route-months within 5%, {agreement['off']:,} not")
     err(f"{routes_out}: {routes_out.stat().st_size:,} bytes")
+    write_csvs(routes_out, stops_out, routes_out.with_suffix(".csv"), stops_out.with_suffix(".csv"))
+
+
+@cli.command("csv")
+@option('-r', '--routes-json', default=ROUTES_OUT, type=Path, help="`build`'s route-level JSON")
+@option('-R', '--routes-csv', default=ROUTES_CSV, type=Path, help="Route-level CSV to write")
+@option('-s', '--stops-geojson', default=STOPS_OUT, type=Path, help="`build`'s stop-level GeoJSON")
+@option('-S', '--stops-csv', default=STOPS_CSV, type=Path, help="Stop-level CSV to write")
+def csvs(
+    routes_json: Path,
+    routes_csv: Path,
+    stops_geojson: Path,
+    stops_csv: Path,
+) -> None:
+    """Rewrite the CSV copies of `build`'s outputs, without the source files."""
+    write_csvs(routes_json, stops_geojson, routes_csv, stops_csv)
 
 
 @cli.command()

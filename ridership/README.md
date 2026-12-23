@@ -13,6 +13,7 @@ How many people get on and off NJ TRANSIT buses, by stop and by route, from file
 ## Outputs
 - **`stops.geojson`**: average ons and offs per day. `wk` / `sat` / `sun` are ons + offs, with `_on` and `_off` beside them; `null` means the release has no figures for that day type. `routes` lists `{route, wk: [ons, offs], sat, sun}`. `name` and coordinates come from NJT's current schedule, `source_name` from the release. `town`, `street` and `at` are only in the 2025 release. `hudson` says whether the stop is in Hudson County. The top-level `meta` has each release's coverage, totals and unplaced stops.
 - **`routes.json`**: `by_month` has each year's 12 monthly figures: average riders on a weekday, Saturday and Sunday, and the month's `total`. `by_year` is the plain mean of those averages, computed here.
+- **`stops.csv`** and **`routes.csv`**: the same figures as flat tables, for spreadsheets. `stops.csv` has a row per stop and route (sum a stop's rows for its total); `routes.csv` a row per route and month, with `flag` marking the `excluded` and `suspect` months below. The stops with no coordinates are in neither file, so the 2019 release's totals there are 3,684 weekday ons + offs short of `meta`'s.
 
 Someone who rides one bus counts twice in ons + offs: once getting on, once getting off.
 
@@ -26,7 +27,8 @@ Each figure is for one kind of day: a `wk` figure averages weekdays only, `sat` 
 ## Rebuild
 ```bash
 ridership.py fetch       # source files → ../tmp/ridership/src, checked by sha256
-ridership.py build       # needs `pdftotext` (poppler) and the schedules in ../tmp/gtfs
+ridership.py build       # needs `pdftotext` (poppler) and the schedules in ../tmp/gtfs; also writes the CSVs
+ridership.py csv         # just the CSVs, from the JSON and GeoJSON
 ridership.py top         # busiest stops; -S for streets
 ```
 
