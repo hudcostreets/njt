@@ -40,7 +40,7 @@ Any site or script can read these from `https://njt.hccs.dev`:
 From Python's built-in `urllib`, send a `User-Agent` header of your own: Cloudflare turns away its default one (`Python-urllib/3.x`) with a 403. `requests`, `httpx`, curl and browsers work as they are.
 
 #### Statewide schedule products
-Built by `njt-schedule` from the latest bus (G2) and rail schedules, for an ordinary weekday, and the Saturday and Sunday after it: the first week in both schedules whose days each run their day of the week's most common services, which leaves out holidays. Each is at `/api/schedule/latest/{name}.json`, and at `/api/schedule/{build}/{name}.json` for a fixed build; [`/api/schedule`](https://njt.hccs.dev/api/schedule) lists the builds, each with its schedule versions (`key`s in the archive) and days.
+Built by `njt-schedule` from the latest bus (G2) and rail schedules, for an ordinary weekday, and the Saturday and Sunday after it: the first week in both schedules whose days each run their day of the week's most common services, which leaves out holidays. Each is at `/api/schedule/latest/{name}.json`, and at `/api/schedule/{build}/{name}.json` for a fixed build; [`/api/schedule`](https://njt.hccs.dev/api/schedule) lists the builds, each with its schedule versions (`key`s in the archive) and days. A build's files never change: when the products do (a field added, a fix), the latest schedules are built again under a new id, ending in the builder's revision (`_r2`).
 
 | Name | What |
 |---|---|

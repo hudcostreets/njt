@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { heartbeatKey, parseMinute, tickKey, walKey } from '../lib/keys';
+import { heartbeatKey, parseMinute, scheduleId, scheduleKey, tickKey, walKey } from '../lib/keys';
 import { httpVersion } from '../monitor/static';
 
 const T = Date.UTC(2026, 11, 19, 4, 5, 6);
@@ -9,6 +9,14 @@ test('key layout', () => {
 		'wal/trips/2026-12-19/040506Z-abcdef01.pb',
 		'heartbeat/2026-12-19/04-05.txt',
 		'ticks/2026-12-19/04-05.json',
+	]);
+});
+
+test('a schedule build is named for its bus and rail versions and the builder revision', () => {
+	const id = scheduleId('20261218-1523-B', '20261203T192509Z-6b11c215-317771');
+	expect([id, scheduleKey(id, 'rail-stations')]).toEqual([
+		'20261218-1523-B_20261203T192509Z-6b11c215-317771_r2',
+		'derived/schedule/v1/20261218-1523-B_20261203T192509Z-6b11c215-317771_r2/rail-stations.json',
 	]);
 });
 

@@ -1,8 +1,9 @@
 /**
  * Builds the statewide schedule products (`../lib/schedule.ts`) whenever a new bus or rail schedule version is stored
  * (`../monitor/static.ts` checks hourly at :07): rail stations and lines, station timetables, a bus map, and bus stops
- * with their routes, under `derived/schedule/v1/{bus}_{rail}/`, with `derived/schedule/v1/index.json` listing every
- * build. The site serves them at `/api/schedule`.
+ * with their routes, under `derived/schedule/v1/{bus}_{rail}_r{rev}/`, with `derived/schedule/v1/index.json` listing
+ * every build. A new builder revision (`SCHEDULE_REV`) builds the latest schedules again, under a new id. The site
+ * serves them at `/api/schedule`.
  *
  * A build streams the ~60 MB bus schedule: ~10 s of CPU and ~70 MB of memory.
  */

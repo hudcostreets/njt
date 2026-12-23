@@ -56,8 +56,14 @@ export const SCHEDULE_PRODUCTS: ScheduleProduct[] = ['rail-stations', 'rail-time
 export const SCHEDULE_PREFIX = 'derived/schedule/v1/';
 /** Every build, newest first */
 export const SCHEDULE_INDEX = `${SCHEDULE_PREFIX}index.json`;
-/** A build's id: its bus and rail schedule versions */
-export const scheduleId = (bus: string, rail: string): string => `${bus}_${rail}`;
+/**
+ * Revision of what the builder makes of a pair of schedules. Bump it with any change to the products (a field added, a
+ * fix), so the latest schedules get a new build id and an id always names the same files: they're served as unchanging,
+ * and other sites keep them. 2: rail lines' `trips`. Builds before revisions have no suffix.
+ */
+export const SCHEDULE_REV = 2;
+/** A build's id: its bus and rail schedule versions, and the builder's revision */
+export const scheduleId = (bus: string, rail: string): string => `${bus}_${rail}_r${SCHEDULE_REV}`;
 export const scheduleKey = (id: string, product: ScheduleProduct): string => `${SCHEDULE_PREFIX}${id}/${product}.json`;
 
 export const heartbeatKey = (ms: number): string => `heartbeat/${minuteStr(ms)}.txt`;

@@ -79,7 +79,7 @@ state/...                                      # latest health snapshot, alert s
 raw/{feed}/{YYYY-MM-DD}/{HH}.tar.zst           # (Phase 2) permanent hourly bundles of WAL objects (lossless)
 derived/tracks/v1/{YYYY-MM-DD}/{HH}.bin.gz      # bus movement, for the site's replay (rebuildable)
 derived/{table}/v1/{YYYY-MM-DD}/{HH}.parquet   # trips, stop_times, predictions, alerts (rebuildable; candidates for public release)
-derived/schedule/v1/{bus}_{rail}/{name}.json   # statewide schedule products (`njt-schedule`; rebuildable), and `index.json` listing builds
+derived/schedule/v1/{bus}_{rail}_r{rev}/{name}.json   # statewide schedule products (`njt-schedule`; rebuildable; `rev` is the builder's), and `index.json` listing builds
 ```
 
 The content hash in WAL names means two different payloads stamped with the same second can't overwrite each other (NJT's responses name a backend in `x-served-by`, so there may be several), while a rewrite of the same payload is harmless.
