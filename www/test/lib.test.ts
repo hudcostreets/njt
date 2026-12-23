@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { minutes } from '../src/lib/corridors'
 import { captured, fmtBytes, fmtShare, hoursOf, type HourSummary } from '../src/lib/health'
 import { byStreet, crossStreet, jerseyCity, titleCase } from '../src/lib/ridership'
+import { PAGE_SECTIONS, pageSection } from '../src/lib/sections'
 
 const hour = (ticks: number, expected = 60): HourSummary => {
   const none = { samples: 0, written: 0, errors: 0, bytes: 0 }
@@ -53,5 +54,15 @@ describe('ridership', () => {
       ['JOURNAL SQUARE', 15788, '20883'],
       ['JFK BLVD', 15494, '20820'],
     ])
+  })
+})
+
+describe('sections', () => {
+  it('gives every section a code of its own, so `?p=` names one section on any page', () => {
+    const codes = Object.values(PAGE_SECTIONS).flat().map(s => s.code)
+    expect(codes.filter((c, i) => codes.indexOf(c) !== i)).toEqual([])
+  })
+  it("finds each page's first section by its code", () => {
+    expect([pageSection('routes', 'l')?.id, pageSection('brt', 't')?.id]).toEqual(['routes', 'lines'])
   })
 })

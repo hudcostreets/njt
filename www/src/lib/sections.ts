@@ -36,7 +36,7 @@ export const PAGE_SECTIONS: Record<Page, readonly Section[]> = {
   ],
   files: [],
   brt: [
-    { id: 'lines', code: 'l', title: 'Draft BRT lines' },
+    { id: 'lines', code: 't', title: 'Draft BRT lines' },
     { id: 'also', code: 'o', title: 'Streets looked at, not drawn' },
     { id: 'about-brt', code: 'q', title: 'About this draft' },
   ],
