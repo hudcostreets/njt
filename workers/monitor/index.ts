@@ -1,5 +1,5 @@
 /**
- * Everything around the NJT poller that isn't polling: static GTFS snapshots (hourly), and health
+ * Everything around the NJT poller that isn't polling: static GTFS snapshots (hourly; for ferries, what changed), and health
  * plus Slack alerts (every 5 min), and an hourly history of both. Separate from `../poller` so that nothing here can slow it down.
  *
  * GET / or /health: the latest health snapshot. Its `computed_at` going stale means this Worker is down.
@@ -11,7 +11,8 @@ import { NjtClient, type NjtEnv } from '../lib/njt';
 import { computeHealth, type Health } from './health';
 import { updateHistory } from './history';
 import { RULES } from './rules';
-import { checkSource, SOURCES } from './static';
+import { checkSource, readStaticState, SOURCES } from './static';
+import { scheduleChanges } from './timetables';
 
 interface Env extends NjtEnv {
 	BUCKET: R2Bucket;
@@ -40,8 +41,22 @@ export default {
 	async scheduled(event, env): Promise<void> {
 		if (event.cron === STATIC_CRON) {
 			const client = new NjtClient(env);
+			const failed: unknown[] = [];
 			// One at a time, to bound memory
-			for (const source of SOURCES) await checkSource(source, client, env.BUCKET);
+			for (const source of SOURCES) {
+				const prev = await readStaticState(env.BUCKET, source.name);
+				const next = await checkSource(source, client, env.BUCKET);
+				if (!source.agency) continue;
+				try {
+					const changes = await scheduleChanges(env.BUCKET, source.agency, prev, next);
+					if (changes) console.log(`${source.name}: ${changes.lines.length ? changes.lines.join('\n') : 'no changes for riders'}`);
+				} catch (e) {
+					console.error(`${source.name} changes: ${e}`);
+					failed.push(e);
+				}
+			}
+			// After every source has had its turn
+			if (failed.length) throw new AggregateError(failed, 'Comparing schedule versions failed');
 		} else if (event.cron === HEALTH_CRON) {
 			const health = await computeHealth(env.BUCKET);
 			await putJson(env.BUCKET, HEALTH_KEY, withChecks(RULES, health));

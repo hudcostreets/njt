@@ -7,7 +7,7 @@
  * the download is cancelled there.
  */
 import { AGENCIES, gtfsUrl, OPERATORS } from '../lib/ferries';
-import { ferryStatic, staticKey, staticStateKey } from '../lib/keys';
+import { ferryStatic, staticKey, staticStateKey, type Agency } from '../lib/keys';
 import type { NjtClient } from '../lib/njt';
 import { feedVersion } from '../lib/zip';
 
@@ -19,6 +19,8 @@ export interface Source {
 	label: string;
 	/** Where its versions go; default `static/{name}` */
 	dir?: string;
+	/** A ferry operator's: each new version is compared with the last (`timetables.ts`) */
+	agency?: Agency;
 	open: (client: NjtClient) => Promise<Response>;
 	version: (res: Response, head: Uint8Array) => Promise<string | null>;
 }
@@ -51,6 +53,7 @@ export const SOURCES: Source[] = [
 		name: agency,
 		label: OPERATORS[agency].name,
 		dir: ferryStatic(agency),
+		agency,
 		open: () => openUrl(gtfsUrl(agency)),
 		version: httpVersion,
 	})),

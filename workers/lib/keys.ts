@@ -39,6 +39,8 @@ export const FERRIES = 'ferries/';
 export const ferryWal = (agency: Agency): string => `${FERRIES}${agency}/wal/`;
 export const ferryStatic = (agency: Agency): string => `${FERRIES}${agency}/static`;
 export const ferryTickKey = (ms: number): string => `${FERRIES}ticks/${minuteStr(ms)}.json`;
+/** What changed for riders in a new schedule version, when anything did (`../monitor/timetables.ts`) */
+export const ferryChangesKey = (agency: Agency, version: string): string => `${FERRIES}${agency}/changes/${version}.json`;
 
 export const TRACKS_PREFIX = 'derived/tracks/v1/';
 /** One UTC hour of bus movement (`tracks.ts`) */
