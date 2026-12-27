@@ -97,3 +97,14 @@ In a scratch worktree of `e590132` with both this spec's and `tk-toggle.md`'s ch
 [tk-tooltip]: https://github.com/hudcostreets/tk/tree/main/js/packages/tk-tooltip
 [initial]: https://github.com/hudcostreets/tk/blob/main/specs/initial.md
 [path-621345b]: https://github.com/hudcostreets/path/commit/621345beb96e7c8af7a53d43eef4e4707f99cfd7
+
+## Done (2026-12-27)
+
+As specced, on `main` after `tk-catalog` (`4443640`):
+
+- `tmp/tk-tooltip.patch` applied except its `App.tsx` hunk, whose context had moved by `tk-catalog`'s stylesheet import; that file was edited by hand to the same result. `--tk-tip-z` is left out (tk's default is now 10000).
+- `workers/`'s `tk-cfw` moved from `85b1d07` to `7792415`: `tsc --noEmit` and 76 tests pass. No deploy needed for that alone.
+- `@floating-ui/react` is gone from `www/`'s dependencies; nothing else imported it.
+
+Checked: `tsc -b`, `vite build`, `eslint .` and 36 tests in `www/`. In Chrome at `localhost:8466`: `/health`'s coverage tip moved from cell to cell, level with each (centers within a pixel), and showed on a cell's keyboard focus; in the light theme it was white with a `#bbb` border, from `:root`'s variables (the theme is on `<html data-theme>`, the same element). The `SpeedDial`'s GitHub and theme tips were level with their buttons, 6 px to the left. In the shortcuts modal, Export's "No customizations to export" drew over the modal (z-index 10000 against its 9999). Not checked: touch devices.
+

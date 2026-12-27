@@ -28,9 +28,6 @@ importers:
       '@deck.gl/mesh-layers':
         specifier: ~9.4.2
         version: 9.4.2(@deck.gl/core@9.4.2(@luma.gl/webgpu@9.4.2(@luma.gl/core@9.4.3)(@luma.gl/shadertools@9.4.2(@luma.gl/core@9.4.3))))(@loaders.gl/core@4.5.5)(@luma.gl/core@9.4.3)(@luma.gl/engine@9.4.3(@luma.gl/core@9.4.3)(@luma.gl/shadertools@9.4.2(@luma.gl/core@9.4.3)))(@luma.gl/gltf@9.4.2(@luma.gl/core@9.4.3)(@luma.gl/engine@9.4.3(@luma.gl/core@9.4.3)(@luma.gl/shadertools@9.4.2(@luma.gl/core@9.4.3)))(@luma.gl/shadertools@9.4.2(@luma.gl/core@9.4.3)))(@luma.gl/shadertools@9.4.2(@luma.gl/core@9.4.3))(texture-compressor@1.0.2)
-      '@floating-ui/react':
-        specifier: ^0.27.19
-        version: 0.27.20(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@luma.gl/core':
         specifier: ~9.4.3
         version: 9.4.3
@@ -70,6 +67,9 @@ importers:
       tk-catalog:
         specifier: github:hudcostreets/tk#77924152a428a713bfb8d811630938d6c5316c7b&path:/js/packages/tk-catalog
         version: https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b#path:/js/packages/tk-catalog(react@19.3.1)
+      tk-tooltip:
+        specifier: github:hudcostreets/tk#77924152a428a713bfb8d811630938d6c5316c7b&path:/js/packages/tk-tooltip
+        version: https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b#path:/js/packages/tk-tooltip(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       use-kbd:
         specifier: ^0.12.0
         version: 0.12.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -3365,6 +3365,13 @@ packages:
     version: 0.0.0
     peerDependencies:
       react: ^18.2.0 || ^19.0.0
+
+  tk-tooltip@https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b#path:/js/packages/tk-tooltip:
+    resolution: {path: /js/packages/tk-tooltip, tarball: https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b}
+    version: 0.0.0
+    peerDependencies:
+      react: ^18.2.0 || ^19.0.0
+      react-dom: ^18.2.0 || ^19.0.0
 
   tmp@0.2.7:
     resolution: {integrity: sha512-e0votIpp4Uo2AJYSzVHV6xCcawuiez3DzqDAbrTc3YxBkplN6e+dM13ZeIcZnDg/QpSuU2zfZ3rzwY8ukEnaXw==}
@@ -7237,6 +7244,12 @@ snapshots:
   tk-catalog@https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b#path:/js/packages/tk-catalog(react@19.3.1):
     dependencies:
       react: 19.3.1
+
+  tk-tooltip@https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b#path:/js/packages/tk-tooltip(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      '@floating-ui/react': 0.27.20(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
 
   tmp@0.2.7: {}
 

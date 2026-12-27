@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Layout, PlotData } from 'plotly.js'
 import { Plot, useBreakpoints, useContainerWidth, useTheme } from 'pltly/react'
 import { themedLayout } from 'pltly/plotly'
-import { SDTooltipRenderer } from '../components/Tooltip'
+import { AnchorTooltip } from 'tk-tooltip'
 import { useHealth } from '../lib/data'
 import { captured, FEEDS, fmtBytes, fmtShare, hoursOf, type HealthPayload, type HourSummary } from '../lib/health'
 import { useMode } from '../lib/useMode'
@@ -130,7 +130,7 @@ function Coverage({ data }: { data: HealthPayload }) {
       {LEVELS.map(l => <li key={l.level}><span className={`cell l${l.level}`} />{l.label}</li>)}
       <li><span className="cell" />No summary</li>
     </ul>
-    {hover && <SDTooltipRenderer title={hover.title} anchor={hover.anchor} />}
+    {hover && <AnchorTooltip title={hover.title} anchor={hover.anchor} />}
   </>
 }
 

@@ -3,9 +3,10 @@ import { HotkeysProvider, LookupModal, Omnibar, SequenceModal, ShortcutsModal, S
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PlotlyProvider } from 'pltly/react'
 import 'use-kbd/styles.css'
+import { AnchorTooltip, TitleTooltip } from 'tk-tooltip'
+import 'tk-tooltip/style.css'
 import { SectionSpy } from './components/SectionSpy'
 import { SiteActions, SiteFooter, SiteHeader } from './components/SiteNav'
-import { SDTooltipRenderer } from './components/Tooltip'
 import { pageOf } from './lib/pages'
 import 'tk-catalog/style.css'
 import './App.scss'
@@ -58,9 +59,9 @@ export default function App() {
           </div>
           <Omnibar />
           <SequenceModal />
-          <ShortcutsModal editable />
+          <ShortcutsModal editable TooltipComponent={TitleTooltip} />
           <LookupModal />
-          <SpeedDial actions={sdActions} chevronMode="badge" TooltipRenderer={SDTooltipRenderer} />
+          <SpeedDial actions={sdActions} chevronMode="badge" TooltipRenderer={AnchorTooltip} />
         </HotkeysProvider>
       </PlotlyProvider>
     </QueryClientProvider>

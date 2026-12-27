@@ -157,17 +157,16 @@ body {
   }
 }
 
-.toggle-tooltip {
-  background: var(--tooltip-bg);
-  border: 1px solid var(--tooltip-border);
-  color: var(--text);
-  font-size: 0.75rem;
-  padding: 0.25rem 0.5rem;
-  border-radius: 4px;
-  white-space: nowrap;
-  z-index: 1000;
-  pointer-events: none;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+// Tips (`tk-tooltip`) are in a portal under `<body>`, so they take their colors from `:root`, where each theme sets them
+:root {
+  --tk-tip-bg: var(--tooltip-bg);
+  --tk-tip-fg: var(--text);
+  --tk-tip-border: var(--tooltip-border);
+  --tk-tip-font-size: 0.75rem;
+  --tk-tip-padding: 0.25rem 0.5rem;
+  --tk-tip-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  // Wide enough for `/health`'s coverage tips on one line, as before; narrower where the viewport is
+  --tk-tip-max-width: 40em;
 }
 
 .kbd-speed-dial-chevron.kbd-speed-dial-badge {

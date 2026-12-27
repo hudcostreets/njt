@@ -23,7 +23,7 @@
   "dependencies": {
     "@open-athena/thrds": "https://github.com/Open-Athena/thrds#6b342faa3a9a3cbae87b7d8b4231e4493a6f9f75",
     "hyparquet-writer": "^0.18.10",
-    "tk-cfw": "github:hudcostreets/tk#85b1d07103de9c3beee9d4cac881d9e54a180ebf&path:/js/packages/tk-cfw"
+    "tk-cfw": "github:hudcostreets/tk#77924152a428a713bfb8d811630938d6c5316c7b&path:/js/packages/tk-cfw"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20241218.0",
