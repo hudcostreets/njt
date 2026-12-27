@@ -98,12 +98,14 @@ function tuneBasemap(map: Map, mode: Mode): string | undefined {
 
 /** A map of the county, with this site's controls.
  *  @param onStyle Called when the background is ready for data layers, now and after each `setMode` */
-export function createMap({ container, llz: { lat, lng, zoom }, mode, minZoom = 9, interactive = true, onStyle, onMove }: {
+export function createMap({ container, llz: { lat, lng, zoom }, mode, minZoom = 9, interactive = true, credit = 'Bus data: NJ TRANSIT', onStyle, onMove }: {
   container: HTMLElement
   llz: LLZ
   mode: Mode
   minZoom?: number
   interactive?: boolean
+  /** Where the data on top comes from, beside the basemap's credits */
+  credit?: string
   onStyle: (map: Map, firstLabel: string | undefined) => void
   onMove: (llz: LLZ) => void
 }): {
@@ -123,7 +125,7 @@ export function createMap({ container, llz: { lat, lng, zoom }, mode, minZoom = 
     attributionControl: false,
   })
   map.touchZoomRotate.disableRotation()
-  map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Bus data: NJ TRANSIT' }))
+  map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: credit }))
   if (interactive) {
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
     map.addControl(new maplibregl.FullscreenControl({ container: container.parentElement! }), 'top-right')

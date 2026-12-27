@@ -4,6 +4,8 @@ export type Mode = 'light' | 'dark'
 export interface Palette {
   /** Page background behind charts and cards */
   surface: string
+  /** Text, and outlines that must stand out on `surface` (`--text`) */
+  ink: string
   /** `BUCKETS`, most frequent first: strongest against the background */
   ramp: readonly [string, string, string, string, string]
   /** `MIXES`, then rare */
@@ -36,6 +38,7 @@ export interface Palette {
 export const PALETTES: Record<Mode, Palette> = {
   light: {
     surface: '#ffffff',
+    ink: '#333333',
     ramp: ['#4f0a3d', '#8a1560', '#bf2f7b', '#d95f99', '#e38cb3'],
     mix: ['#257de0', '#00b894', '#f47230'],
     rare: '#a9a9a6',
@@ -54,6 +57,7 @@ export const PALETTES: Record<Mode, Palette> = {
   },
   dark: {
     surface: '#1a1a2e',
+    ink: '#e0e0e0',
     ramp: ['#ffe1f0', '#ff9fd0', '#f468ae', '#cf4f95', '#a8477f'],
     mix: ['#3987e5', '#0fa588', '#e06a2c'],
     rare: '#6f7285',

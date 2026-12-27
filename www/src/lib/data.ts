@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import type { FeatureCollection, Point, Polygon } from 'geojson'
 import corridorsUrl from '../../../corridors/corridors.geojson?url'
 import hudsonUrl from '../../../corridors/hudson.geojson?url'
@@ -7,6 +7,7 @@ import { BRT_DATA, type Brt } from './brt'
 import type { Corridors } from './corridors'
 import { decodeTracks } from '../../../workers/lib/tracks'
 import type { HealthPayload } from './health'
+import { parsePathTrains, PATH_FROM, pathMoment, pathTrainsUrl } from './path'
 import { coverage, withSpeeds, type Hour, type TracksIndex } from './replay'
 import { jerseyCity, type StopProps } from './ridership'
 
@@ -53,3 +54,19 @@ export const hourQuery = (start: number) => ({
   // A few MB each once decoded
   gcTime: 5 * 60_000,
 })
+
+/** PATH's trains at `t` (epoch seconds), from pa.hccs.dev, a moment every `PATH_STEP_S`; only while `on` */
+export const usePathTrains = (t: number, on: boolean) => {
+  const moment = pathMoment(t)
+  return useQuery({
+    queryKey: ['path-trains', moment],
+    queryFn: async () => parsePathTrains(await getJson(pathTrainsUrl(moment))),
+    enabled: on && moment >= PATH_FROM,
+    // A past moment's trains don't change
+    staleTime: Infinity,
+    gcTime: 60_000,
+    // The last moment's stay up while the next loads
+    placeholderData: keepPreviousData,
+    retry: 1,
+  })
+}

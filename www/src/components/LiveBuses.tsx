@@ -1,7 +1,8 @@
 import { type RefObject, useEffect, useRef, useState } from 'react'
 import { countyView } from '../lib/countyView'
-import { useLive } from '../lib/data'
+import { useLive, usePathTrains } from '../lib/data'
 import { clock, clockSeconds } from '../lib/et'
+import { type PathTrain, pathLines } from '../lib/path'
 import { headsAt, newest } from '../lib/replay'
 import { useMode } from '../lib/useMode'
 import { ReplayMap, SpeedKey } from './ReplayMap'
@@ -31,12 +32,30 @@ function useOnScreen(ref: RefObject<HTMLElement | null>): boolean {
   return on
 }
 
-/** Every bus, about a minute ago: the newest positions (`/api/live`), drawn as `/replay` draws an hour */
+/** The PATH lines on the map, in their colors, ringed as the map rings them */
+function PathKey({ trains }: { trains: readonly PathTrain[] }) {
+  return (
+    <div className="map-key">
+      <b>PATH trains</b>
+      <ul>
+        {pathLines(trains).map(({ line, name, color }) => <li key={line}><i className="swatch train" style={{ background: color }} />{name}</li>)}
+      </ul>
+      <a href="https://pa.hccs.dev/live" target="_blank" rel="noreferrer">from pa.hccs.dev</a>
+    </div>
+  )
+}
+
+/**
+ * Every bus, about a minute ago: the newest positions (`/api/live`), drawn as `/replay` draws an hour. And PATH's
+ * trains at the same moment, from pa.hccs.dev, every 15 seconds.
+ */
 export function LiveBuses() {
   const { mode, palette } = useMode()
   const section = useRef<HTMLElement>(null)
   const onScreen = useOnScreen(section)
   const { data, error } = useLive(onScreen)
+  const path = usePathTrains(now() - LAG_S, onScreen)
+  const trains = path.data?.trains ?? null
   const [t, setT] = useState(() => now() - LAG_S)
   const [route, setRoute] = useState<string | null>(null)
   const [llz, setLlz] = useState(countyView)
@@ -61,13 +80,13 @@ export function LiveBuses() {
   const buses = data && headsAt(data, t, undefined, HOLD_S).count
   return (
     <section id="live" ref={section}>
-      <h1>Every bus, live</h1>
+      <h1>Every bus and PATH train, live</h1>
       <p className="chart-subtitle">
-        Every NJ TRANSIT bus on the road, statewide, where it reported being about a minute ago. <a href="/replay">Replay any hour since December 19</a>.
+        Every NJ TRANSIT bus on the road, statewide, and every PATH train, where each was about a minute ago. <a href="/replay">Replay any hour of buses since December 19</a>.
       </p>
       <div className="replay-frame">
         <ReplayMap
-          hour={data ?? null} t={t} trail={TRAIL_S} hold={HOLD_S} route={route} onRoute={setRoute}
+          hour={data ?? null} t={t} trail={TRAIL_S} hold={HOLD_S} route={route} onRoute={setRoute} trains={trains}
           llz={llz} onMove={setLlz} mode={mode} palette={palette} movie={false}
         />
         <div className="now">
@@ -77,10 +96,12 @@ export function LiveBuses() {
             {stale ? (latest === null ? 'No positions in the last five minutes' : `No positions since ${clock(latest)}`)
               : route ? `Route ${route}` : buses !== undefined && `${buses.toLocaleString()} buses statewide`}
           </span>
+          {!stale && !route && <span>{trains ? `${trains.length} PATH trains` : path.isError && 'PATH trains didn’t load'}</span>}
         </div>
         {error && <p className="map-error" role="alert">Couldn&rsquo;t load the buses&rsquo; positions: {error.message}</p>}
       </div>
       <SpeedKey palette={palette} />
+      {trains && trains.length > 0 && <PathKey trains={trains} />}
     </section>
   )
 }

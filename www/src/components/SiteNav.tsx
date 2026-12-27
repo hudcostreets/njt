@@ -35,7 +35,7 @@ export function SiteFooter({ page }: { page: Page }) {
           : <a key={p.page} href={pageHref(p.href)}>{p.label}</a>)}
       </nav>
       <p>
-        Data from NJ TRANSIT, which doesn&rsquo;t endorse this site or vouch for what it shows. Saved feeds are a record of the past, not real-time information.
+        Data from NJ TRANSIT, and PATH&rsquo;s from the Port Authority via <a href="https://pa.hccs.dev">pa.hccs.dev</a>; neither endorses this site or vouches for what it shows. Saved feeds are a record of the past, not real-time information.
       </p>
       <p><a href="https://hudcostreets.org">Hudson County Complete Streets</a></p>
     </footer>

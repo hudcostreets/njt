@@ -534,6 +534,8 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   .hours { position: relative; height: 1.2rem; font-size: 0.75rem; color: var(--text-muted); span { position: absolute; transform: translateX(-50%); white-space: nowrap; } }
 }
 .swatch { flex: none; width: 14px; height: 14px; border-radius: 50%; }
+// A PATH train, ringed as on the map
+.swatch.train { box-shadow: 0 0 0 2px var(--text); }
 // `?mv`: just the map, filling the window
 .movie {
   position: fixed;

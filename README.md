@@ -5,7 +5,7 @@
 Kitchen-sink for exploring NJ Transit data (bus, light rail, commuter rail).
 
 ## Site
-[`www/`](www): a live map of every bus (about a minute behind), a map of how often buses run and where people ride, a route map with every route side by side, a replay of where every bus went, a [list of NJ TRANSIT and PATH data by mode][data page] (here and elsewhere), a browser for the archive and the cleaned files, and the archive's health. Vite + React, served by a Cloudflare Worker that also draws the link-preview cards.
+[`www/`](www): a live map of every bus and PATH train (about a minute behind; the trains from [pa.hccs.dev]'s [`/api/live/trains`][pa-trains]), a map of how often buses run and where people ride, a route map with every route side by side, a replay of where every bus went, a [list of NJ TRANSIT and PATH data by mode][data page] (here and elsewhere), a browser for the archive and the cleaned files, and the archive's health. Vite + React, served by a Cloudflare Worker that also draws the link-preview cards.
 
 ```bash
 cd www && pnpm install
@@ -161,6 +161,8 @@ The code is [MIT](LICENSE). That doesn't cover the data, which comes from NJ TRA
 [siferry-gtfs]: https://www.transit.land/feeds/f-dr5r7-nycdotsiferry
 [nycf-dev]: https://www.ferry.nyc/developer-tools/
 [data page]: https://njt.hccs.dev/data
+[pa.hccs.dev]: https://pa.hccs.dev/live
+[pa-trains]: https://pa.hccs.dev/api/live/trains
 [`tk-catalog`]: https://github.com/hudcostreets/tk/tree/main/js/packages/tk-catalog
 [terms]: https://developer.njtransit.com/terms/
 [reg]: https://developer.njtransit.com/registration/

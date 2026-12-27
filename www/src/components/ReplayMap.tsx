@@ -8,6 +8,7 @@ import type { LLZ } from 'use-prms'
 import { createMap } from '../lib/basemap'
 import { focusToZoom } from '../lib/focusToZoom'
 import { PALETTES, type Mode, type Palette } from '../lib/palette'
+import { type PathTrain, sameTrain } from '../lib/path'
 import { headsAt, PARKED, SPEEDS, type Heads, type Hour } from '../lib/replay'
 
 const { max, min, round } = Math
@@ -29,8 +30,11 @@ function find(hour: Hour, t: number, vehicle: string, hold: number) {
   return { track: at.tracks[i], point: at.points[i], position: [at.positions[2 * i], at.positions[2 * i + 1]] as [number, number] }
 }
 
-/** The moment `t` (epoch seconds) of `hour`: each bus as a dot, trailing where it's been */
-export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, llz, onMove, mode, palette, movie, onFrame }: {
+/** A hovered or clicked bus (by vehicle, as track numbers change each hour) or PATH train (as it was then) */
+type Picked = { pinned: boolean } & ({ vehicle: string, train?: never } | { train: PathTrain, vehicle?: never })
+
+/** The moment `t` (epoch seconds) of `hour`: each bus as a dot, trailing where it's been, and any PATH trains */
+export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, llz, onMove, mode, palette, movie, onFrame }: {
   /** Null while loading */
   hour: Hour | null
   t: number
@@ -41,6 +45,8 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, llz, onMov
   /** Show only this one */
   route: string | null
   onRoute: (route: string | null) => void
+  /** PATH's trains at about `t` (`lib/path.ts`), drawn over the buses: null while loading, or none for a map without them */
+  trains?: readonly PathTrain[] | null
   llz: LLZ
   onMove: (llz: LLZ) => void
   mode: Mode
@@ -56,9 +62,10 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, llz, onMov
   const setMode = useRef<ReturnType<typeof createMap>['setMode'] | null>(null)
   const heads = useRef<Heads>(undefined)
   const [focused, setFocused] = useState(false)
-  // By vehicle, as track numbers change each hour
-  const [picked, setPicked] = useState<{ vehicle: string, pinned: boolean } | null>(null)
+  const [picked, setPicked] = useState<Picked | null>(null)
 
+  // Fixed when the map is made
+  const withPath = useRef(trains !== undefined)
   const latest = useRef({ llz, mode, onMove, onFrame })
   useEffect(() => { latest.current = { llz, mode, onMove, onFrame } })
 
@@ -69,6 +76,7 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, llz, onMov
       mode: latest.current.mode,
       minZoom: 7,
       interactive: !movie,
+      credit: withPath.current ? 'Bus data: NJ TRANSIT · PATH: pa.hccs.dev' : undefined,
       // Quiet the streets a little, so that the buses stand out
       onStyle: (map, firstLabel) => map.addLayer({ id: 'quiet', type: 'background', paint: { 'background-color': PALETTES[latest.current.mode].fade, 'background-opacity': .3 } }, firstLabel),
       onMove: llz => latest.current.onMove(llz),
@@ -106,14 +114,14 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, llz, onMov
     }
   }, [hour, route, colors])
 
-  const onHover = useCallback((info: PickingInfo) => {
-    const vehicle = info.index >= 0 && hour && heads.current ? hour.vehicles[heads.current.tracks[info.index]] : null
-    setPicked(p => p?.pinned ? p : vehicle === null ? null : { vehicle, pinned: false })
+  const pick = useCallback((info: PickingInfo, pinned: boolean): Picked | null => {
+    if (info.index < 0) return null
+    if (info.layer?.id === 'path-trains') return { train: info.object as PathTrain, pinned }
+    if (info.layer?.id !== 'buses' || !hour || !heads.current) return null
+    return { vehicle: hour.vehicles[heads.current.tracks[info.index]], pinned }
   }, [hour])
-  const onClick = useCallback((info: PickingInfo) => {
-    const vehicle = info.index >= 0 && hour && heads.current ? hour.vehicles[heads.current.tracks[info.index]] : null
-    setPicked(vehicle === null ? null : { vehicle, pinned: true })
-  }, [hour])
+  const onHover = useCallback((info: PickingInfo) => setPicked(p => p?.pinned ? p : pick(info, false)), [pick])
+  const onClick = useCallback((info: PickingInfo) => setPicked(pick(info, true)), [pick])
 
   useEffect(() => {
     if (!overlay.current) return
@@ -138,6 +146,7 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, llz, onMov
       color.set([...colors[bin], bin === PARKED ? 130 : 255], 4 * i)
     }
     const zoomed = (map.current?.getZoom() ?? 11) - 10
+    const radius = max(2.5, min(9, 3.4 + zoomed))
     overlay.current.setProps({
       onHover, onClick,
       layers: [
@@ -159,7 +168,7 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, llz, onMov
           data: { length: at.count, attributes: { getPosition: { value: at.positions.slice(0, 2 * at.count), size: 2 }, getFillColor: { value: color, size: 4, normalized: true } } } as never,
           positionFormat: 'XY',
           radiusUnits: 'pixels',
-          getRadius: max(2.5, min(9, 3.4 + zoomed)),
+          getRadius: radius,
           stroked: true,
           lineWidthUnits: 'pixels',
           getLineWidth: zoomed > 1 ? 1 : .5,
@@ -167,16 +176,34 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, llz, onMov
           updateTriggers: { getLineColor: [palette] },
           pickable: !movie,
         }),
+        // Larger than the buses, and ringed in the text color rather than the background's: PATH's red, orange and
+        // blue are close to the buses' speed colors
+        trains && new ScatterplotLayer<PathTrain>({
+          id: 'path-trains',
+          data: trains,
+          getPosition: train => [train.lon, train.lat],
+          getFillColor: train => rgb(`#${train.colors[0]}`),
+          radiusUnits: 'pixels',
+          getRadius: radius + 3,
+          stroked: true,
+          lineWidthUnits: 'pixels',
+          getLineWidth: 2,
+          getLineColor: rgb(palette.ink),
+          updateTriggers: { getLineColor: [palette] },
+          pickable: !movie,
+        }),
       ],
     })
-  }, [hour, paths, t, trail, hold, route, colors, palette, llz, movie, onHover, onClick])
+  }, [hour, paths, t, trail, hold, route, trains, colors, palette, llz, movie, onHover, onClick])
 
-  // The picked bus's card rides along with it
-  const found = hour && picked && find(hour, t, picked.vehicle, hold)
+  // The picked bus's or train's card rides along with it
+  const found = hour && picked?.vehicle !== undefined ? find(hour, t, picked.vehicle, hold) : null
+  const train = picked?.train && trains ? sameTrain(trains, picked.train) : null
+  const at = found?.position ?? (train && [train.lon, train.lat] as [number, number])
   useEffect(() => {
     const box = card.current
-    if (!box || !found || !map.current) return
-    const { x, y } = map.current.project(found.position)
+    if (!box || !at || !map.current) return
+    const { x, y } = map.current.project(at)
     const { clientWidth, clientHeight } = container.current!
     box.hidden = x < 0 || y < 0 || x > clientWidth || y > clientHeight
     box.style.left = `${x + 16 + box.offsetWidth > clientWidth - 8 ? x - 16 - box.offsetWidth : x + 16}px`
@@ -192,6 +219,19 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, llz, onMov
   return <>
     <div className={focused ? 'bus-map focused' : 'bus-map'}>
       <div ref={container} className="canvas" role="application" aria-label="Map of moving buses" />
+      {train && picked && (
+        <aside ref={card} className={`segment-card bus-card${picked.pinned ? ' pinned' : ''}`}>
+          <header>
+            <h3>PATH</h3>
+            {picked.pinned && <button type="button" className="close" aria-label="Close" onClick={() => setPicked(null)}>×</button>}
+          </header>
+          <div className="big">
+            <i style={{ background: `#${train.colors[0]}` }} />
+            <b>{train.name}</b>
+          </div>
+          <p>To {train.headsign}</p>
+        </aside>
+      )}
       {found && hour && picked && (
         <aside ref={card} className={`segment-card bus-card${picked.pinned ? ' pinned' : ''}`}>
           <header>
