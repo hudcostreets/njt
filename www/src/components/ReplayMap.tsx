@@ -22,20 +22,22 @@ function tripStart(hms: string): string {
 }
 
 /** Where one bus is, if it's on the road at `t` */
-function find(hour: Hour, t: number, vehicle: string) {
-  const at = headsAt(hour, t)
+function find(hour: Hour, t: number, vehicle: string, hold: number) {
+  const at = headsAt(hour, t, undefined, hold)
   const i = at.tracks.subarray(0, at.count).findIndex(track => hour.vehicles[track] === vehicle)
   if (i < 0) return null
   return { track: at.tracks[i], point: at.points[i], position: [at.positions[2 * i], at.positions[2 * i + 1]] as [number, number] }
 }
 
 /** The moment `t` (epoch seconds) of `hour`: each bus as a dot, trailing where it's been */
-export function ReplayMap({ hour, t, trail, route, onRoute, llz, onMove, mode, palette, movie, onFrame }: {
+export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, llz, onMove, mode, palette, movie, onFrame }: {
   /** Null while loading */
   hour: Hour | null
   t: number
   /** Seconds */
   trail: number
+  /** Seconds a bus stays where it last reported, until it reports again (`headsAt`); live only */
+  hold?: number
   /** Show only this one */
   route: string | null
   onRoute: (route: string | null) => void
@@ -119,7 +121,7 @@ export function ReplayMap({ hour, t, trail, route, onRoute, llz, onMove, mode, p
       overlay.current.setProps({ layers: [] })
       return
     }
-    const at = heads.current = headsAt(hour, t, heads.current)
+    const at = heads.current = headsAt(hour, t, heads.current, hold)
     if (route !== null) {
       let n = 0
       for (let i = 0; i < at.count; i++) {
@@ -167,10 +169,10 @@ export function ReplayMap({ hour, t, trail, route, onRoute, llz, onMove, mode, p
         }),
       ],
     })
-  }, [hour, paths, t, trail, route, colors, palette, llz, movie, onHover, onClick])
+  }, [hour, paths, t, trail, hold, route, colors, palette, llz, movie, onHover, onClick])
 
   // The picked bus's card rides along with it
-  const found = hour && picked && find(hour, t, picked.vehicle)
+  const found = hour && picked && find(hour, t, picked.vehicle, hold)
   useEffect(() => {
     const box = card.current
     if (!box || !found || !map.current) return
@@ -210,4 +212,18 @@ export function ReplayMap({ hour, t, trail, route, onRoute, llz, onMove, mode, p
       )}
     </div>
   </>
+}
+
+/** What the colors mean */
+export function SpeedKey({ palette }: { palette: Palette }) {
+  return (
+    <div className="map-key">
+      <b>Bus speed</b>
+      <ul>
+        {[...SPEEDS.map(s => s.label), 'Waiting'].map((label, i) => (
+          <li key={label}><i className="swatch" style={{ background: palette.speeds[i] }} />{label}</li>
+        ))}
+      </ul>
+    </div>
+  )
 }

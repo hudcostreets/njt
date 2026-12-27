@@ -27,6 +27,18 @@ export const useHealth = () => useQuery({ queryKey: ['health'], queryFn: () => g
 /** Average buses on the road, by five minutes, over everything there is to replay */
 export const useCoverage = () => useQuery({ queryKey: ['tracks'], queryFn: async () => coverage(await getJson<TracksIndex>('/api/tracks')), refetchInterval: 10 * 60_000 })
 
+/** The last five minutes of bus movement (`/api/live`), refreshed as new positions arrive; only while `on` */
+export const useLive = (on: boolean) => useQuery({
+  queryKey: ['live'],
+  queryFn: async (): Promise<Hour> => {
+    const res = await fetch('/api/live')
+    if (!res.ok) throw new Error(`/api/live: HTTP ${res.status}`)
+    return withSpeeds(decodeTracks(new Uint8Array(await res.arrayBuffer())))
+  },
+  enabled: on,
+  refetchInterval: 10_000,
+})
+
 /** The hour of bus movement starting at `start` (epoch seconds) */
 export const hourQuery = (start: number) => ({
   queryKey: ['tracks', start],

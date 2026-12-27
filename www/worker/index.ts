@@ -5,6 +5,7 @@
  * - `/api/files/*`: `@rdub/file-tree` list/get over the R2 bucket `njt`, plus `data/` (`/data/*`), behind `/files/*`
  * - `/api/health`: the latest health check, hourly history and schedule versions, behind `/health`
  * - `/api/tracks`, `/api/tracks/{date}/{hour}`: bus movement, behind `/replay`
+ * - `/api/live`: the last few minutes of bus movement, from the newest raw snapshots, behind the home page's live map
  * - `/api/schedule`, `/api/schedule/{build|latest}/{product}.json`: statewide schedule products, for other sites
  * - `/og/index.png?t=&s=`, `/og/health.png`: link-preview cards (`og.ts`)
  *
@@ -22,7 +23,9 @@ import { pageOf } from '../src/lib/pages'
 import { pageSection, SECTION_KEY } from '../src/lib/sections'
 import type { TracksIndex } from '../src/lib/replay'
 import { DATA_FILES, DATA_INDEX, type DataFile } from '../src/lib/dataFiles'
-import { FEEDS, minuteStr, parseTracksKey, SCHEDULE_INDEX, scheduleKey, SCHEDULE_PRODUCTS, type ScheduleProduct, TRACKS_PREFIX, tracksKey } from '../../workers/lib/keys'
+import { FEEDS, minuteStr, parseTracksKey, SCHEDULE_INDEX, scheduleKey, SCHEDULE_PRODUCTS, type ScheduleProduct, TRACKS_PREFIX, tracksKey, walFrom } from '../../workers/lib/keys'
+import { type Fix, parseHeader, readVehicles } from '../../workers/lib/gtfsrt'
+import { encodeTracks, LEAD_S, TrackBuilder } from '../../workers/lib/tracks'
 import type { Built } from '../../workers/schedule/build'
 import type { Tick } from '../../workers/lib/tick'
 import { healthCard, mapCard, mapTitles, png, type MapView } from './og'
@@ -121,7 +124,9 @@ export function ogMeta(url: URL, version: string): OgMeta {
   }
   return {
     title: section && section.id !== 'map' ? `${section.title} — ${SITE_TITLE}` : `${title} — ${SITE_TITLE}`,
-    description: `${subtitle}. Every NJ TRANSIT route on each street combined, from the published schedule.`,
+    description: section?.id === 'live'
+      ? 'Every NJ TRANSIT bus on the road, statewide, where it reported being about a minute ago, colored by how fast it was moving.'
+      : `${subtitle}. Every NJ TRANSIT route on each street combined, from the published schedule.`,
     url: link,
     ...image,
   }
@@ -179,6 +184,52 @@ async function tracksFile(bucket: R2Bucket, key: string): Promise<Response> {
     headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', 'cache-control': 'public, max-age=86400', etag: file.httpEtag, ...ANY_SITE },
     encodeBody: 'manual',
   })
+}
+
+/** Seconds of the recent past `/api/live` holds: enough for trails, and for speeds averaged over a minute and a half */
+const LIVE_S = 300
+const WAL_VEHICLES = 'wal/vehicles/'
+
+/** Enough of R2 for `liveTracks` */
+export interface Snapshots {
+  list(options: { prefix: string, startAfter: string }): Promise<{ objects: { key: string }[] }>
+  get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>
+}
+
+/** Snapshots already read, kept between requests that reach the same isolate, so that each reads only the newest */
+const decoded = new Map<string, { ts: number, fixes: Fix[] }>()
+
+/** The last `LIVE_S` seconds of bus movement, as a tracks file (`../../workers/lib/tracks.ts`), from the newest raw
+ *  snapshots (`wal/vehicles/`, about four a minute) */
+export async function liveTracks(bucket: Snapshots, now = Date.now()): Promise<Uint8Array> {
+  const from = Math.floor(now / 1000) - LIVE_S
+  // Some 20 keys, so one page
+  const { objects } = await bucket.list({ prefix: WAL_VEHICLES, startAfter: walFrom('vehicles', from * 1000) })
+  const keys = objects.map(o => o.key)
+  const wanted = new Set(keys)
+  for (const key of decoded.keys()) if (!wanted.has(key)) decoded.delete(key)
+  const missing = keys.filter(key => !decoded.has(key))
+  // In batches: a Worker may only have 6 requests open at once
+  for (let i = 0; i < missing.length; i += 6) {
+    await Promise.all(missing.slice(i, i + 6).map(async key => {
+      const obj = await bucket.get(key)
+      if (!obj) throw new Error(`Snapshot vanished: ${key}`)
+      const buf = new Uint8Array(await obj.arrayBuffer())
+      decoded.set(key, { ts: parseHeader(buf).timestamp, fixes: [...readVehicles(buf)] })
+    }))
+  }
+  // It keeps reports from `LEAD_S` before the "hour" it's given
+  const builder = new TrackBuilder(from + LEAD_S)
+  for (const key of keys) {
+    const { ts, fixes } = decoded.get(key)!
+    builder.add(ts, fixes)
+  }
+  return encodeTracks(builder.tracks(), from)
+}
+
+async function gzipped(data: Uint8Array, headers: Record<string, string>): Promise<Response> {
+  const body = await new Response(new Response(data).body!.pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
+  return new Response(body, { headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', ...headers }, encodeBody: 'manual' })
 }
 
 /** Enough of `env.ASSETS` for `serveAsset` and `siteData` */
@@ -305,6 +356,10 @@ export default {
     }
     if (url.pathname === '/api/tracks') {
       return cached(request, ctx, async () => Response.json(await tracksIndex(env.BUCKET), { headers: { 'cache-control': 'public, max-age=300', ...ANY_SITE } }))
+    }
+    if (url.pathname === '/api/live') {
+      // New snapshots arrive about every 15 seconds
+      return cached(request, ctx, async () => gzipped(await liveTracks(env.BUCKET), { 'cache-control': 'public, max-age=5', ...ANY_SITE }))
     }
     if (url.pathname === SCHEDULE_API || url.pathname.startsWith(`${SCHEDULE_API}/`)) {
       return cached(request, ctx, async () => await scheduleResponse(env.BUCKET, url.pathname) ?? new Response('Not found\n', { status: 404, headers: ANY_SITE }))

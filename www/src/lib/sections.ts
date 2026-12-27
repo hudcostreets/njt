@@ -14,6 +14,7 @@ export interface Section {
 
 export const PAGE_SECTIONS: Record<Page, readonly Section[]> = {
   map: [
+    { id: 'live', code: 'y', title: 'Every bus, live' },
     { id: 'map', code: 'm', title: 'How often the bus comes' },
     { id: 'busiest', code: 'b', title: 'Busiest streets' },
     { id: 'riders', code: 'r', title: 'Where people ride' },

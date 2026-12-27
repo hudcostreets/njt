@@ -3,6 +3,7 @@ import { boolParam, codeParam, llzParam, useUrlState } from 'use-prms'
 import { useActions } from 'use-kbd'
 import { jumpToSection } from 'use-prms/sections'
 import { BusMap, type Show } from '../components/BusMap'
+import { LiveBuses } from '../components/LiveBuses'
 import { Segmented } from '../components/Segmented'
 import { countyView } from '../lib/countyView'
 import {
@@ -114,8 +115,10 @@ function Loaded({ data, county }: { data: Corridors, county: NonNullable<ReturnT
 
   const when = `${periodPhrase(meta.periods[period])}, weekdays`
   return <>
+    <LiveBuses />
+
     <section id="map">
-      <h1>{show === 'riders' ? 'Where people ride' : 'How often the bus comes'}</h1>
+      <h2>{show === 'riders' ? 'Where people ride' : 'How often the bus comes'}</h2>
       <p className="chart-subtitle">
         {show === 'riders'
           ? 'Jersey City, NJ TRANSIT riders on an average weekday, April 2025: on board along each street, and getting on and off at each stop'

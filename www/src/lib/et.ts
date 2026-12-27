@@ -44,6 +44,8 @@ const format = (options: Intl.DateTimeFormatOptions) => {
 }
 /** `8:30 AM` */
 export const clock = format({ hour: 'numeric', minute: '2-digit' })
+/** `8:30:05 AM` */
+export const clockSeconds = format({ hour: 'numeric', minute: '2-digit', second: '2-digit' })
 /** `Sunday, December 20, 2026` */
 export const longDay = format({ weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
 /** `Sun, Dec 20` */

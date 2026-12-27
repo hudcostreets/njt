@@ -2,14 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { codeParam, llzParam, stringParam, useUrlState } from 'use-prms'
 import { useActions } from 'use-kbd'
-import { ReplayMap } from '../components/ReplayMap'
+import { ReplayMap, SpeedKey } from '../components/ReplayMap'
 import { Segmented } from '../components/Segmented'
 import { Timeline } from '../components/Timeline'
 import { countyView } from '../lib/countyView'
 import { hourQuery, useCoverage } from '../lib/data'
 import { clock, dayEnd, dayStart, decodeEt, encodeEt, etDay, longDay, shortDay } from '../lib/et'
-import type { Palette } from '../lib/palette'
-import { BIN_S, defaultStart, HOUR_S, hourOf, nextCovered, SPEEDS } from '../lib/replay'
+import { BIN_S, defaultStart, HOUR_S, hourOf, nextCovered } from '../lib/replay'
 import { useMode } from '../lib/useMode'
 
 const { floor, max, min } = Math
@@ -124,7 +123,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
       <span>{!has ? 'Nothing captured' : route ? `Route ${route}` : buses !== undefined && `${buses.toLocaleString()} buses statewide`}</span>
     </div>
   )
-  if (movie) return <div className="movie">{map}{now}<Key palette={palette} /></div>
+  if (movie) return <div className="movie">{map}{now}<SpeedKey palette={palette} /></div>
   return <>
     <section id="replay">
       <h1>Watch the buses</h1>
@@ -158,7 +157,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
         </button>
         <Timeline covered={covered} start={from} end={to} t={t} onSeek={seek} />
       </div>
-      <Key palette={palette} />
+      <SpeedKey palette={palette} />
     </section>
 
     <section id="about-replay" className="prose">
@@ -181,19 +180,6 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
       </p>
     </section>
   </>
-}
-
-function Key({ palette }: { palette: Palette }) {
-  return (
-    <div className="map-key">
-      <b>Bus speed</b>
-      <ul>
-        {[...SPEEDS.map(s => s.label), 'Waiting'].map((label, i) => (
-          <li key={label}><i className="swatch" style={{ background: palette.speeds[i] }} />{label}</li>
-        ))}
-      </ul>
-    </div>
-  )
 }
 
 /** Movie mode: `window.__replay.seek(t)`, for `scripts/movie.mjs`. Returns what to call after each draw. */

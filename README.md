@@ -5,12 +5,12 @@
 Kitchen-sink for exploring NJ Transit data (bus, light rail, commuter rail).
 
 ## Site
-[`www/`](www): a map of how often buses run and where people ride, a route map with every route side by side, a replay of where every bus went, a [list of NJ TRANSIT and PATH data by mode][data page] (here and elsewhere), a browser for the archive and the cleaned files, and the archive's health. Vite + React, served by a Cloudflare Worker that also draws the link-preview cards.
+[`www/`](www): a live map of every bus (about a minute behind), a map of how often buses run and where people ride, a route map with every route side by side, a replay of where every bus went, a [list of NJ TRANSIT and PATH data by mode][data page] (here and elsewhere), a browser for the archive and the cleaned files, and the archive's health. Vite + React, served by a Cloudflare Worker that also draws the link-preview cards.
 
 ```bash
 cd www && pnpm install
 pnpm dev          # http://localhost:8466
-pnpm dev:worker   # the API (port 8467), reading the live bucket; /replay, /files and /health need it. Serves the last `pnpm build`
+pnpm dev:worker   # the API (port 8467), reading the live bucket; the live map, /replay, /files and /health need it. Serves the last `pnpm build`
 ```
 
 `pnpm test`, `pnpm lint` and `pnpm typecheck:worker` check it; `pnpm deploy:worker` builds and deploys it. `pnpm data` copies the cleaned files (`src/lib/dataFiles.ts`) into `dist/data/` and lists them in `dist/data/index.json`, which `/files` reads for its `data/` folder.
@@ -34,6 +34,7 @@ Any site or script can read these from `https://njt.hccs.dev`:
 | [`/api/health`](https://njt.hccs.dev/api/health) | the archive's health; `schedules` lists every schedule version saved, with its `key` |
 | [`/api/files/get?path=…`](https://njt.hccs.dev/api/files/get?path=history/2026-12-19.json) | any file in [Files](https://njt.hccs.dev/files), such as a schedule's `key` |
 | [`/api/tracks`](https://njt.hccs.dev/api/tracks), `/api/tracks/{date}/{hour}` | every bus's movement, by UTC hour ([format](workers/lib/tracks.ts)) |
+| [`/api/live`](https://njt.hccs.dev/api/live) | the last five minutes of every bus's movement, in the same format, from the newest positions (refreshed every few seconds) |
 | `/api/files/get?path=derived/{table}/v1/{date}/{HH}.parquet` | trips, stop predictions and alerts, by UTC hour ([columns](specs/gtfs-archive.md#tables)) |
 | [`/api/schedule`](https://njt.hccs.dev/api/schedule) | statewide products from the latest schedules, rebuilt for each new version ([below](#statewide-schedule-products)) |
 

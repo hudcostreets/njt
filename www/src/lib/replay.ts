@@ -74,8 +74,13 @@ export interface Heads {
   positions: Float64Array
 }
 
-/** Where every bus is at `t` (epoch seconds). Writes into `heads` when given one for the same hour. */
-export function headsAt(hour: Hour, t: number, heads?: Heads): Heads {
+/**
+ * Where every bus is at `t` (epoch seconds). Writes into `heads` when given one for the same hour.
+ *
+ * `hold`: seconds a bus stays where it last reported, when it has no report after `t` yet. Live, the newest reports are
+ * the end of every track, and a bus that misses one would otherwise vanish until the next.
+ */
+export function headsAt(hour: Hour, t: number, heads?: Heads, hold = 0): Heads {
   const { from, offsets, times, positions } = hour
   const n = offsets.length - 1
   const out = heads?.tracks.length === n ? heads : { count: 0, tracks: new Uint32Array(n), points: new Uint32Array(n), positions: new Float64Array(2 * n) }
@@ -84,7 +89,17 @@ export function headsAt(hour: Hour, t: number, heads?: Heads): Heads {
   for (let i = 0; i < n; i++) {
     let lo = offsets[i]
     let hi = offsets[i + 1] - 1
-    if (s < times[lo] || s >= times[hi]) continue
+    if (s < times[lo]) continue
+    if (s >= times[hi]) {
+      // A track that runs on to the next trip's first point ends where that one starts, so isn't held
+      if (s - times[hi] >= hold || (i + 1 < n && hour.vehicles[i + 1] === hour.vehicles[i] && s >= times[offsets[i + 1]])) continue
+      out.tracks[count] = i
+      out.points[count] = hi
+      out.positions[2 * count] = positions[2 * hi]
+      out.positions[2 * count + 1] = positions[2 * hi + 1]
+      count++
+      continue
+    }
     while (hi - lo > 1) {
       const mid = (lo + hi) >>> 1
       if (times[mid] <= s) lo = mid
@@ -99,6 +114,13 @@ export function headsAt(hour: Hour, t: number, heads?: Heads): Heads {
   }
   out.count = count
   return out
+}
+
+/** The newest report in `hour` (epoch seconds); null if it has none */
+export function newest({ from, offsets, times }: Hour): number | null {
+  let last = -Infinity
+  for (let i = 1; i < offsets.length; i++) if (offsets[i] > offsets[i - 1]) last = max(last, times[offsets[i] - 1])
+  return last === -Infinity ? null : from + last
 }
 
 /** What `/api/tracks` returns */

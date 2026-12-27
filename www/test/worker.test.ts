@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 // `og.ts` draws the cards; these tests only need its titles
 vi.mock('workers-og', () => ({ ImageResponse: Response }))
-const { filesStore, mapView, ogMeta, scheduleResponse, serveAsset, siteData } = await import('../worker/index')
+const { filesStore, liveTracks, mapView, ogMeta, scheduleResponse, serveAsset, siteData } = await import('../worker/index')
+const { transit_realtime: rt } = (await import('gtfs-realtime-bindings')).default
+const { decodeTracks } = await import('../../workers/lib/tracks')
 
 const meta = (path: string) => {
   const { title, image, noindex } = ogMeta(new URL(path, 'https://njt.hccs.dev'), 'v1')
@@ -19,8 +21,9 @@ describe('link previews', () => {
     ])
   })
   it('titles each page, section and file', () => {
-    expect(['/', '/?t=md&p=r', '/routes?r=87', '/routes?p=x', '/replay?t=261219T1800', '/data', '/data?p=k', '/files', '/files/wal/trips/', '/health?p=c', '/brt?b=central&p=o'].map(meta)).toEqual([
+    expect(['/', '/?p=y', '/?t=md&p=r', '/routes?r=87', '/routes?p=x', '/replay?t=261219T1800', '/data', '/data?p=k', '/files', '/files/wal/trips/', '/health?p=c', '/brt?b=central&p=o'].map(meta)).toEqual([
       { title: 'How often the bus comes — NJT data', image: '/og/index.png?v=v1' },
+      { title: 'Every bus, live — NJT data', image: '/og/index.png?v=v1' },
       { title: 'Where people ride — NJT data', image: '/og/index.png?t=md&v=v1' },
       { title: 'Every bus route, one line each — NJT data', image: '/og/index.png?v=v1' },
       { title: 'About the route map — NJT data', image: '/og/index.png?v=v1' },
@@ -161,5 +164,68 @@ describe('/files', () => {
   it("won't serve a file the site doesn't list, or one the deploy lacks", async () => {
     const names = await Promise.all(['data/index.json', 'data/../favicon.svg', 'data/corridors.geojson'].map(path => store.get(path).then(() => 'found', (e: Error) => e.name)))
     expect(names).toEqual(['NotFoundError', 'NotFoundError', 'NotFoundError'])
+  })
+})
+
+describe('/api/live', () => {
+  const NOW = Date.parse('2026-12-27T15:20:00Z')
+  const t0 = NOW / 1000 - 400
+  /** A vehicle-positions snapshot at `ts`: [bus, route, report time, lat] each */
+  const snapshot = (ts: number, buses: [string, string, number, number][]) => rt.FeedMessage.encode({
+    header: { gtfsRealtimeVersion: '2.0', timestamp: ts },
+    entity: buses.map(([id, route, t, lat]) => ({
+      id,
+      vehicle: { trip: { tripId: `${route}-1`, routeId: route, startTime: '10:00:00' }, position: { latitude: lat, longitude: -74.05 }, timestamp: t, vehicle: { id } },
+    })),
+  }).finish()
+  const key = (ts: number) => `wal/vehicles/2026-12-27/${new Date(ts * 1000).toISOString().slice(11, 19).replaceAll(':', '')}Z-00000000.pb`
+  const files = new Map<string, Uint8Array>()
+  const add = (ts: number, buses: [string, string, number, number][]) => files.set(key(ts), snapshot(ts, buses))
+  // Before the window; then bus 1 heading north, and bus 2 appearing
+  add(t0, [['1', '87', t0 - 3, 40.69]])
+  add(t0 + 120, [['1', '87', t0 + 117, 40.7]])
+  add(t0 + 136, [['1', '87', t0 + 133, 40.701], ['2', '10', t0 + 134, 40.75]])
+  add(t0 + 152, [['1', '87', t0 + 149, 40.702], ['2', '10', t0 + 150, 40.75]])
+  const read: string[] = []
+  const bucket = {
+    async list({ prefix, startAfter }: { prefix: string, startAfter: string }) {
+      return { objects: [...files.keys()].filter(k => k.startsWith(prefix) && k > startAfter).sort().map(key => ({ key })) }
+    },
+    async get(key: string) {
+      read.push(key)
+      const buf = files.get(key)
+      return buf ? { arrayBuffer: async () => new Uint8Array(buf).buffer } : null
+    },
+  }
+  const tracks = (buf: Uint8Array) => {
+    const { from, vehicles, routes, offsets, times, positions } = decodeTracks(buf)
+    return {
+      from,
+      tracks: vehicles.map((vehicle, i) => ({
+        vehicle,
+        route: routes[i],
+        points: [...times.subarray(offsets[i], offsets[i + 1])].map((t, k) => [t, +positions[2 * (offsets[i] + k) + 1].toFixed(4)]),
+      })),
+    }
+  }
+  it('holds the last few minutes of movement, reading only snapshots it hasn\'t yet', async () => {
+    expect(tracks(await liveTracks(bucket, NOW))).toEqual({
+      from: NOW / 1000 - 300,
+      tracks: [
+        { vehicle: '1', route: '87', points: [[17, 40.7], [49, 40.702]] },
+        { vehicle: '2', route: '10', points: [[34, 40.75], [50, 40.75]] },
+      ],
+    })
+    expect(read).toEqual([key(t0 + 120), key(t0 + 136), key(t0 + 152)])
+    add(t0 + 168, [['1', '87', t0 + 165, 40.703], ['2', '10', t0 + 166, 40.751]])
+    read.length = 0
+    expect(tracks(await liveTracks(bucket, NOW + 16_000))).toEqual({
+      from: NOW / 1000 + 16 - 300,
+      tracks: [
+        { vehicle: '1', route: '87', points: [[1, 40.7], [49, 40.703]] },
+        { vehicle: '2', route: '10', points: [[18, 40.75], [34, 40.75], [50, 40.751]] },
+      ],
+    })
+    expect(read).toEqual([key(t0 + 168)])
   })
 })
