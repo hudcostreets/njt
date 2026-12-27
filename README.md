@@ -17,10 +17,10 @@ pnpm dev:worker   # the API (port 8467), reading the live bucket; the live map, 
 
 A build file that's missing, as when a page from a new deploy asks an edge still serving the old one, is a 404 that nothing caches, not the app's `index.html`; and a page whose lazy chunk fails to load reloads once (at most once a minute).
 
-`scripts/movie.mjs` records `/replay` as an MP4 (it needs Chrome, ffmpeg and both servers above), or, given a directory instead of an `.mp4`, writes each frame there as a PNG, to compare two builds byte for byte. Times are Eastern:
+`/replay` has a movie mode that draws a whole video from its URL: `?mv&clip=<from>-<to>&mlen=<seconds>&cfps=<fps>`, Eastern times, plus the view's own params (`ll`, `r`, `x`, `T`). Visitors record it in their own browser with the Download video button. [`tk-movie-render`] records it with Playwright (installed Chrome here, `-c chrome`) and ffmpeg, as an MP4, or as PNG frames in a directory, to compare two builds byte for byte. `-s 1.5` draws at 1.5 canvas pixels per CSS pixel, and `-g` uses this machine's GPU:
 
 ```bash
-node scripts/movie.mjs -f 261219T1600 -t 261219T2000 -s 40 -h 1350 -q 'll=40.7420-74.0600+11.35' tmp/movies/evening.mp4
+npx tk-movie-render -w 1080 -h 1350 -s 1.5 -g -c chrome 'http://localhost:8466/replay?mv&clip=261219T1600-261219T2000&mlen=40&cfps=30&ll=40.7420-74.0600+11.35' tmp/movies/evening.mp4
 ```
 
 ### Using the data elsewhere
@@ -177,3 +177,4 @@ The code is [MIT](LICENSE). That doesn't cover the data, which comes from NJ TRA
 [@brittanyjeffery]: https://github.com/brittanyjeffery
 [njtracks.app]: https://njtracks.app/
 [`bamnet/njtapi`]: https://github.com/bamnet/njtapi
+[`tk-movie-render`]: https://github.com/hudcostreets/tk/tree/main/js/packages/tk-movie

@@ -43,7 +43,7 @@ Movie mode reads its plan from its URL: `?mv&clip=261220T0800-261220T0900&mlen=3
 ### `/replay`: Download video
 
 - A **Download video** button where `canRecord(w, h)` is true for the chosen size, and nowhere else.
-  - `canRecord` is in `tk-replay/record`: `import()` it on the first click, or once the page is idle, to know whether to show the button.
+  - `canRecord` is in `tk-movie/record`: `import()` it on the first click, or once the page is idle, to know whether to show the button.
 - **A dialog with:**
   - the range: from the moment shown, for 30 min, 1 h or 3 h of the day, or until the day's end;
   - the video's length: 15, 30 or 60 s;
@@ -74,3 +74,38 @@ A recording fetches the hours it covers, as watching them would, from the browse
 - **Safari and Firefox:** say what `canRecord` gives at each size, and which codec comes out (an MP4 if H.264, else a WebM).
 - With WebCodecs absent (e.g. `delete window.VideoEncoder` before load), there's no button.
 - movie.mjs's frames are unchanged at `bc2f635` and at the new pin, without `px`. `preserveDrawingBuffer` doesn't change what a screenshot sees. Once movie mode has `__movie`, movie.mjs (and `__replay`) can give way to `tk-movie-render`.
+
+## Done
+
+Built at tk dist `0f0c40d` (tk `71a4a93`), every tk package pinned there, with `tk-movie` added.
+
+**Movie mode** (`ReplayPage`):
+- **The plan is in the URL**: `?mv&clip=<from>-<to>&mlen=<s>&cfps=<fps>`. Its frames are `movieTimes(from, to, mlen, cfps)`, skipping any moment with nothing captured, so a range with a gap makes a shorter video.
+- **`useMoviePage`** puts `{ frames, fps, seek(i), draw }` on `window.__movie`. `seek(i)` is `useMovieSeek`'s seek to frame *i*'s moment; `draw` is `tk-movie`'s `paintDom` over the `.movie` element.
+- **Drawing**: `px` sets MapLibre's `pixelRatio` and deck's `useDevicePixels`, and MapLibre keeps its drawing buffer in movie mode.
+- **Credits**: the (i) is hidden in movie mode, where the credits stay open. MapLibre's own rule had outranked the first version of that selector, so the (i) used to cover "OpenStreetMap" in movie.mjs's frames.
+- **Removed**: `window.__replay`, `scripts/movie.mjs` and njt's own `paintDom`. The README now records with `tk-movie-render`.
+
+**Download video** (`components/DownloadVideo.tsx`, `lib/videoPlan.ts`):
+- **The button**: a round download icon at the end of the player row, with a mouse-only tip. It shows wherever `VideoEncoder` exists.
+- **The dialog**: covering 30 min / 1 hour / 3 hours / to the day's end, from the minute shown; lasting 15 s / 30 s / 1 min; square, landscape or portrait.
+  - Sizes `canRecord` refuses are disabled, with a tip, rather than the button hidden: the recorder loads when the dialog opens.
+  - The end is clamped to the day's end and to the last hour captured.
+  - The summary gives the range, its length and the frame count.
+- **The iframe**: `movieUrl` builds the movie page's URL with `px=1.5`, the plan, `ll` (always written out), `r`, `T`, and `x`. `x` is the speed nearest the video's pace, which sizes the trails as watching at that speed would.
+  - The iframe is the video's size over 1.5, scaled to fit 360 px (less on narrow screens), and takes no pointer events.
+- **Recording**: wait up to a minute for its `__movie`, then `recordPage`, with progress as "Frame k of n" and Cancel.
+  - Opening the dialog pauses the page's own replay, which would otherwise compete with the recording for frames.
+  - Closing the dialog (×, Escape) cancels a recording and revokes a finished video's URL.
+- **When done**: a `<video>` preview, its size, length, file size and container; **Save** (`saveMovie`, named like `njt-replay-261220T0800-1h`); **Make another**.
+
+**Checked** (Chrome under Playwright, GPU):
+- **The acceptance video**: Dec 20 8:00–9:00 at 1080×1080 in 30 s recorded in 18 s. ffprobe: H.264 High, 1080×1080, 30 fps, 900 frames, 30.000 s, 12.1 MB.
+- **Drawn frames vs screenshots**: 12 frames through `__movie.draw` match `tk-movie-render -w 1080 -h 1080 -s 1.5 -g -c chrome` exactly across the map's middle (max difference 0). 0.5–0.7% of pixels differ by more than 8/255, all in the overlays' text rasterization.
+- **Against the old baseline**: `tk-movie-render`'s frames are byte-identical to movie.mjs's at this commit. Both differ from movie.mjs's frames before this work only in the credits strip, where the (i) is now hidden.
+- **Repeatability**: two SwiftShader renders were byte-identical.
+- **Cancel** part way leaves no iframe and returns to the dialog's choices. Escape closes the dialog.
+- **Without WebCodecs** (`delete window.VideoEncoder` before load), there's no button.
+- **Phones** (Pixel 7, dark and light): the dialog fits, and a portrait recording's preview fits.
+- **Safari and Firefox: not checked.** The Playwright WebKit (2311) and Firefox (1532) builds on this machine are older than playwright-core 1.66.1 expects (2413, 1589). WebKit fails on a protocol setting; Firefox loads but never renders the page. `pw-install webkit firefox` would fetch matching builds.
+- **Cost**: the recorder and mediabunny are a separate 66 kB (gzip) chunk, loaded only when the dialog opens.

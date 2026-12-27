@@ -2,14 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { llzParam, stringParam, useUrlState } from 'use-prms'
 import { useActions } from 'use-kbd'
+import { movieTimes, paintDom } from 'tk-movie'
+import { useMoviePage } from 'tk-movie/react'
 import { useMovieSeek, useReplayClock } from 'tk-replay'
 import type { Map as MaplibreMap } from 'maplibre-gl'
 import { ReplayMap, SpeedKey } from '../components/ReplayMap'
+import { DownloadVideo } from '../components/DownloadVideo'
 import { Timeline } from '../components/Timeline'
 import { countyView } from '../lib/countyView'
 import { hourQuery, useCoverage } from '../lib/data'
 import { clock, dayEnd, dayStart, decodeEt, encodeEt, etDay, longDay, shortDay } from '../lib/et'
-import { paintDom } from '../lib/paintDom'
 import { RATES, rateLabel, rateParam, stepRate } from '../lib/rates'
 import { BIN_S, defaultStart, HOUR_S, hourOf, nextCovered } from '../lib/replay'
 import { useMode } from '../lib/useMode'
@@ -21,18 +23,6 @@ const timeParam = stringParam()
 /** Trails cover about this long on screen, within what a track file holds before its hour (`LEAD_S`) */
 const TRAIL_S = 1.5
 const trailFor = (rate: number) => max(60, min(300, rate * 60 * TRAIL_S))
-
-declare global {
-  interface Window {
-    /**
-     * Movie mode (`?mv`), for `scripts/movie.mjs` and for recording a video (`DownloadVideo`, in an iframe): `start` is
-     * the URL's `t`; `seek` shows the moment `t` (epoch seconds), resolving once it's drawn; `draw` paints the frame
-     * shown onto a canvas, scaled to its width. All it needs comes from the URL: `t`, the view (`ll`, `r`, `x`, `T`),
-     * and `px`, canvas pixels per CSS pixel.
-     */
-    __replay?: { start: number, seek: (t: number) => Promise<void>, draw: (ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D) => void }
-  }
-}
 
 export default function ReplayPage() {
   const { data: covered, error } = useCoverage()
@@ -53,6 +43,15 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     const px = Number(new URLSearchParams(location.search).get('px'))
     return movie && px > 0 ? px : undefined
   })
+  // Movie mode's plan (`?clip=261220T0800-261220T0900&mlen=30&cfps=30`): the moments of its frames, skipping any time
+  // nothing was captured
+  const [times] = useState(() => {
+    const q = new URLSearchParams(location.search)
+    const [from, to] = (q.get('clip') ?? '').split('-').map(decodeEt)
+    const [seconds, fps] = [Number(q.get('mlen')), Number(q.get('cfps'))]
+    if (!movie || !from || !to || !(seconds > 0) || !(fps > 0)) return null
+    return { fps, at: movieTimes(from, to, seconds, fps).filter(t => nextCovered(covered, t) === t) }
+  })
   const movieRoot = useRef<HTMLDivElement>(null)
   const [url, setUrl] = useUrlState('t', timeParam)
   const [rate, setRate] = useUrlState('x', rateParam)
@@ -71,7 +70,6 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     start: (url ? decodeEt(url) : null) ?? start, rate: rate * 60, playing, ready, next,
     onEnd: () => setPlaying(false),
   })
-  const [first] = useState(t)
 
   const hour = hourOf(t)
   const has = nextCovered(covered, t) === t
@@ -93,6 +91,11 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     else if (finished) setT(start)
     setPlaying(!playing)
   }, [playing, finished, start, t, setT, setUrl])
+  const pause = useCallback(() => {
+    if (!playing) return
+    setUrl(encodeEt(t))
+    setPlaying(false)
+  }, [playing, t, setUrl])
 
   const days = useMemo(() => [...new Set([...covered.keys()].map(etDay))], [covered])
   const day = etDay(t)
@@ -119,7 +122,9 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     }])),
   })
 
-  // Movie mode: `window.__replay`, for `scripts/movie.mjs`
+  // Movie mode: `window.__movie` (`tk-movie`'s contract), for recording a video here (`DownloadVideo`) or with
+  // `tk-movie-render`. Everything it needs comes from the URL: its frames (`clip`, `mlen`, `cfps`), the view (`ll`, `r`,
+  // `x`, `T`) and `px`, the canvases' pixels per CSS pixel
   const mapRef = useRef<MaplibreMap | null>(null)
   const movieReady = useCallback((t: number) => loaded.current === hourOf(t), [])
   const { seek: movieSeek, onFrame: movieFrame } = useMovieSeek({ on: movie, setT, ready: movieReady, map: () => mapRef.current })
@@ -127,15 +132,12 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     mapRef.current = map
     movieFrame(t)
   }, [movieFrame])
-  useEffect(() => {
-    if (!movie) return
-    window.__replay = {
-      start: first,
-      seek: movieSeek,
-      draw: ctx => { if (movieRoot.current) paintDom(ctx, movieRoot.current, ctx.canvas.width / movieRoot.current.clientWidth) },
-    }
-    return () => { delete window.__replay }
-  }, [movie, first, movieSeek])
+  useMoviePage(times ? {
+    frames: times.at.length,
+    fps: times.fps,
+    seek: i => movieSeek(times.at[i]),
+    draw: ctx => { if (movieRoot.current) paintDom(ctx, movieRoot.current) },
+  } : null)
   const map = (
     <ReplayMap
       hour={data ?? null} t={t} trail={trailFor(rate)} route={route ?? null} onRoute={r => setRoute(r ?? undefined)}
@@ -187,6 +189,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d={playing ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M8 5v14l11-7z'} /></svg>
         </button>
         <Timeline covered={covered} start={from} end={to} t={t} onSeek={seek} />
+        <DownloadVideo t={t} covered={covered} llz={llz} route={route ?? null} mode={mode} onOpen={pause} />
       </div>
       <SpeedKey palette={palette} />
     </section>

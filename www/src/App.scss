@@ -535,6 +535,44 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   background: var(--toggle-active-bg);
   svg { display: block; }
 }
+// Download video (`DownloadVideo`)
+.download-video {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 12px;
+  border: 1px solid var(--toggle-border);
+  border-radius: 50%;
+  cursor: pointer;
+  color: var(--toggle-text);
+  background: var(--toggle-bg);
+  -webkit-tap-highlight-color: transparent;
+  &:hover { background: var(--toggle-hover); color: var(--text); }
+  svg { display: block; }
+}
+.video-dialog {
+  width: min(32rem, calc(100vw - 2rem));
+  box-sizing: border-box;
+  padding: 1rem 1.25rem 1.25rem;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  &::backdrop { background: rgba(0, 0, 0, .55); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+  h2 { margin: 0; font-size: 1.15rem; }
+  .close { border: 0; background: none; color: var(--text-muted); font-size: 1.6rem; line-height: 1; cursor: pointer; &:hover { color: var(--text); } }
+  .tk-tg { margin: 0.7rem 0; }
+  .video-summary { color: var(--text-muted); font-size: 0.85rem; }
+  > button:not(.close), .video-actions button { padding: 0.5rem 1rem; border: 1px solid var(--toggle-border); border-radius: 6px; color: var(--text); background: var(--toggle-bg); cursor: pointer; font: inherit; }
+  button.go { border-color: var(--toggle-active-bg); color: var(--toggle-active-text); background: var(--toggle-active-bg); &:disabled { opacity: .5; cursor: default; } }
+  // The movie page at the video's size over its pixel ratio, scaled down to fit; not to be touched while it records
+  .video-preview { margin: 0.75rem auto; overflow: hidden; border-radius: 6px; iframe { display: block; border: 0; transform-origin: 0 0; pointer-events: none; } }
+  video { display: block; margin: 0.75rem auto; border-radius: 6px; background: #000; }
+  progress { width: 100%; }
+  .video-actions { display: flex; gap: 0.5rem; }
+  .map-error { margin: 0.75rem 0 0; }
+}
 .timeline {
   flex: 1;
   min-width: 0;
@@ -561,7 +599,7 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   .now { top: 24px; left: 24px; b { font-size: 2.6rem; } font-size: 1.1rem; }
   .map-key { position: absolute; left: 24px; bottom: 52px; margin: 0; padding: 0.5rem 0.9rem; border-radius: 8px; background: color-mix(in srgb, var(--bg) 82%, transparent); }
   // The credits stay open, so a video has no use for their (i) button
-  .maplibregl-ctrl-attrib-button { display: none; }
+  .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { display: none; }
   .maplibregl-ctrl-attrib.maplibregl-compact-show { padding-right: 8px; }
 }
 @media (max-width: 640px) {
