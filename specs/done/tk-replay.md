@@ -72,3 +72,23 @@ If Ryan approves folding `/replay` into the home map, `useReplayClock` can drive
 - Tell tk's session the commit when it's pushed. Then tk writes ctbk's spec, which uses `onFrame`, the stages, and the clock's loop.
 
 [README]: https://github.com/hudcostreets/tk/tree/main/js/packages/tk-replay
+
+## Done
+
+Adopted as specified, all tk packages at `bc2f635`. Where njt differs from the steps above:
+
+- **`ready` is the same function throughout.** `useReplayClock`'s effect depends on `ready`, so an inline `t => …` (a new function each render) restarts its loop every frame, and each restart resets the loop's `last`, so a step counts only part of a frame and the replay runs slow. The loaded hour is a ref (`loaded`), set after each commit from the hour's query, and read by the clock's and movie mode's `ready`, both `useCallback`s. A state set from an effect would also work, but React's lint (`set-state-in-effect`) refuses it.
+- **The `finished` effect is gone.** The same lint refuses it now, and `onEnd` replaces it. `finished` stays for `toggle`'s restart. The replay now stops at the last captured moment, not a minute before it.
+- **`onFrame` goes to `ReplayMap` only in movie mode.**
+- **One `headsAt` test stays**, importing from `tk-replay`: the hold case, run on njt's own encoded hours, whose `vehicles` drive the next-trip rule.
+- **`scripts/movie.mjs` takes a directory** instead of an `.mp4`, writing PNG frames, for the byte comparison.
+
+**Same frames.** The old movie mode couldn't record the baseline. Its first seek hung: its check ran only on deck's draws, and when the map's tiles were still loading at deck's last draw, its `triggerRepaint` didn't redraw deck. A seek to the moment already drawn also hung, as nothing redrew. `useMovieSeek` fixes both, through the map's `idle` event and the drawn moment. So the baseline came from the old code with a temporary seek that polled for the data, the map idle and its tiles. 24 frames (Dec 20, 8:00–8:30 ET, at the county view and at zoom 13 with `r=87`): through `tk-replay`, every frame matches the old code's except one pixel, off by 1/255, in 12 of them. The same pixel also differs between two runs of the old code.
+
+**In the browser (Playwright, Chrome):**
+- `/replay` plays at its rate (11 minutes in 4 s at medium; the clock shows whole minutes), pauses with the URL updated, and seeks by the arrow keys.
+- Served a capture list with 8:15–8:30 removed and nothing from 9:00: the replay skipped the gap (nothing shown between 8:15 and 8:29, then 8:30), and stopped at 8:59. Play from there restarted at 7:00.
+- A bus's card opens on hover, pins on click, and followed its bus through 3 s of play.
+- "Show only route 83" filters the map: bus-colored pixels went from 1642 to 97, and every dot hovered was route 83.
+- The home page's live map shows its buses and the 16 PATH trains, and a bus card on hover.
+- www: 43 tests, lint and the build pass. workers: typecheck and 76 tests pass.

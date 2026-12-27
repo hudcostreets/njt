@@ -3,7 +3,7 @@ import { countyView } from '../lib/countyView'
 import { useLive, usePathTrains } from '../lib/data'
 import { clock, clockSeconds } from '../lib/et'
 import { type PathTrain, pathLines } from '../lib/path'
-import { headsAt, newest } from '../lib/replay'
+import { headsAt, newest } from 'tk-replay'
 import { useMode } from '../lib/useMode'
 import { ReplayMap, SpeedKey } from './ReplayMap'
 

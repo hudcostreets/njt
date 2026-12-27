@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { codeParam, llzParam, stringParam, useUrlState } from 'use-prms'
 import { useActions } from 'use-kbd'
+import { useMovieSeek, useReplayClock } from 'tk-replay'
+import type { Map as MaplibreMap } from 'maplibre-gl'
 import { ReplayMap, SpeedKey } from '../components/ReplayMap'
 import { Toggle } from '../components/Toggle'
 import { Timeline } from '../components/Timeline'
@@ -48,43 +50,41 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   const [rate, setRate] = useUrlState('x', rateParam)
   const [route, setRoute] = useUrlState('r', stringParam())
   const [llz, setLlz] = useUrlState('ll', viewParam, { debounce: 300 })
-  const [t, setT] = useState(() => (url ? decodeEt(url) : null) ?? start)
   const [playing, setPlaying] = useState(() => !url && !movie && !reducedMotion())
+
+  // The hour that's loaded, which the clock and movie mode wait for: set from the hour's query below, which needs the
+  // clock's `t`. A ref, read when they ask
+  const loaded = useRef<number | null>(null)
+  // The clock: it waits while an hour loads, and skips any time that nothing was captured. `ready` is asked each frame,
+  // and is the same function throughout, as a new one restarts the clock's loop
+  const ready = useCallback((t: number) => loaded.current === hourOf(t) || nextCovered(covered, t) !== t, [covered])
+  const next = useCallback((t: number) => nextCovered(covered, t), [covered])
+  const [t, setT] = useReplayClock({
+    start: (url ? decodeEt(url) : null) ?? start, rate: RATES[rate] * 60, playing, ready, next,
+    onEnd: () => setPlaying(false),
+  })
+  const [first] = useState(t)
 
   const hour = hourOf(t)
   const has = nextCovered(covered, t) === t
   const { data, error } = useQuery({ ...hourQuery(hour), enabled: has })
+  useEffect(() => { loaded.current = data ? hour : null })
   const client = useQueryClient()
   const upcoming = nextCovered(covered, hour + HOUR_S)
   useEffect(() => { if (upcoming !== null) void client.prefetchQuery(hourQuery(hourOf(upcoming))) }, [client, upcoming])
-
-  // The clock. It waits while an hour loads, and skips any time that nothing was captured.
-  const ready = !!data || !has
-  useEffect(() => {
-    if (!playing || !ready) return
-    let last = performance.now()
-    let frame = requestAnimationFrame(function tick(now) {
-      // Not a leap, after the tab was in the background
-      const step = min(.1, (now - last) / 1000) * RATES[rate] * 60
-      last = now
-      setT(t => nextCovered(covered, t + step) ?? t)
-      frame = requestAnimationFrame(tick)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [playing, ready, rate, covered])
+  // Where `toggle` starts over from the beginning
   const finished = nextCovered(covered, t + 60) === null
-  useEffect(() => { if (finished) setPlaying(false) }, [finished])
 
   // The URL names the moment once it's chosen, or stopped at; not while it's changing 60 times a second
   const seek = useCallback((t: number) => {
     setT(t)
     setUrl(encodeEt(t))
-  }, [setUrl])
+  }, [setT, setUrl])
   const toggle = useCallback(() => {
     if (playing) setUrl(encodeEt(t))
     else if (finished) setT(start)
     setPlaying(!playing)
-  }, [playing, finished, start, t, setUrl])
+  }, [playing, finished, start, t, setT, setUrl])
 
   const days = useMemo(() => [...new Set([...covered.keys()].map(etDay))], [covered])
   const day = etDay(t)
@@ -109,11 +109,23 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     }])),
   })
 
-  const onFrame = useMovie(movie, data ? hour : null, t, setT)
+  // Movie mode: `window.__replay`, for `scripts/movie.mjs`
+  const mapRef = useRef<MaplibreMap | null>(null)
+  const movieReady = useCallback((t: number) => loaded.current === hourOf(t), [])
+  const { seek: movieSeek, onFrame: movieFrame } = useMovieSeek({ on: movie, setT, ready: movieReady, map: () => mapRef.current })
+  const onFrame = useCallback((t: number | null, map: MaplibreMap) => {
+    mapRef.current = map
+    movieFrame(t)
+  }, [movieFrame])
+  useEffect(() => {
+    if (!movie) return
+    window.__replay = { start: first, seek: movieSeek }
+    return () => { delete window.__replay }
+  }, [movie, first, movieSeek])
   const map = (
     <ReplayMap
       hour={data ?? null} t={t} trail={trailFor(RATES[rate])} route={route ?? null} onRoute={r => setRoute(r ?? undefined)}
-      llz={llz} onMove={setLlz} mode={mode} palette={palette} movie={movie} onFrame={onFrame}
+      llz={llz} onMove={setLlz} mode={mode} palette={palette} movie={movie} onFrame={movie ? onFrame : undefined}
     />
   )
   const now = (
@@ -180,33 +192,4 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
       </p>
     </section>
   </>
-}
-
-/** Movie mode: `window.__replay.seek(t)`, for `scripts/movie.mjs`. Returns what to call after each draw. */
-function useMovie(on: boolean, loaded: number | null, t: number, setT: (t: number) => void) {
-  const waiting = useRef<{ t: number, done: () => void } | null>(null)
-  const state = useRef({ loaded, t })
-  useEffect(() => { state.current = { loaded, t } })
-  useEffect(() => {
-    if (!on) return
-    window.__replay = {
-      start: state.current.t,
-      seek: t => new Promise(resolve => {
-        waiting.current = { t, done: resolve }
-        setT(t)
-      }),
-    }
-    return () => { delete window.__replay }
-  }, [on, setT])
-  return useCallback((map: { areTilesLoaded: () => boolean, triggerRepaint: () => void }) => {
-    const w = waiting.current
-    if (!w) return
-    const { loaded, t } = state.current
-    if (t === w.t && loaded === hourOf(t) && map.areTilesLoaded()) {
-      waiting.current = null
-      w.done()
-    } else {
-      map.triggerRepaint()
-    }
-  }, [])
 }

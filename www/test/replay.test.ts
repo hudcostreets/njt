@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { decodeTracks, encodeTracks, type Track } from '../../workers/lib/tracks'
 import { dayEnd, dayStart, decodeEt, encodeEt, etDay } from '../src/lib/et'
-import { coverage, defaultStart, headsAt, newest, nextCovered, PARKED, speedBin, withSpeeds } from '../src/lib/replay'
+import { headsAt } from 'tk-replay'
+import { coverage, defaultStart, nextCovered, PARKED, speedBin, withSpeeds } from '../src/lib/replay'
 
 const HOUR = 1797717600
 // About 111 m per .001° of latitude
@@ -9,19 +10,9 @@ const north = (vehicle: string, ...points: [t: number, millidegrees: number][]):
   ({ vehicle, route: '87', start: '17:00:00', points: points.map(([t, d]) => [HOUR + t, 40.7 + d / 1000, -74.05]) })
 const hour = (...tracks: Track[]) => withSpeeds(decodeTracks(encodeTracks(tracks, HOUR)))
 
-describe('headsAt', () => {
-  const moving = hour(north('1', [0, 0], [100, 10], [200, 10]), north('2', [150, 0], [160, 1]))
-  const at = (t: number) => {
-    const { count, tracks, points, positions } = headsAt(moving, HOUR + t)
-    return Array.from({ length: count }, (_, i) => ({ vehicle: moving.vehicles[tracks[i]], point: points[i], lat: +positions[2 * i + 1].toFixed(4) }))
-  }
-  it('puts each bus part way along, and only while it has reports', () => {
-    expect([50, 155, 200].map(at)).toEqual([
-      [{ vehicle: '1', point: 0, lat: 40.705 }],
-      [{ vehicle: '1', point: 1, lat: 40.71 }, { vehicle: '2', point: 3, lat: 40.7005 }],
-      [],
-    ])
-  })
+// `headsAt` is tk-replay's, tested there. This checks that njt's hours go in as they are: their `vehicles` say which
+// track is a bus's next trip, which ends its hold
+describe('headsAt, on an hour of tracks', () => {
   it('holds a bus where it last reported, for `hold` seconds, unless its next trip has begun', () => {
     // Bus 1's second trip starts where its first ends, at 100
     const trips = hour(
@@ -30,8 +21,8 @@ describe('headsAt', () => {
       north('2', [0, 0], [50, 5]),
     )
     const held = (t: number) => {
-      const { count, tracks, positions } = headsAt(trips, HOUR + t, undefined, 60)
-      return Array.from({ length: count }, (_, i) => ({ track: tracks[i], lat: +positions[2 * i + 1].toFixed(4) }))
+      const { count, paths, positions } = headsAt(trips, HOUR + t, undefined, 60)
+      return Array.from({ length: count }, (_, i) => ({ track: paths[i], lat: +positions[2 * i + 1].toFixed(4) }))
     }
     expect([40, 100, 109, 140, 189, 190].map(held)).toEqual([
       [{ track: 0, lat: 40.704 }, { track: 2, lat: 40.704 }],
@@ -41,12 +32,6 @@ describe('headsAt', () => {
       [{ track: 1, lat: 40.713 }],
       [],
     ])
-  })
-})
-
-describe('newest', () => {
-  it('is the latest report of any bus', () => {
-    expect([newest(hour(north('1', [0, 0], [100, 10]), north('2', [20, 0], [130, 5]))), newest(hour())]).toEqual([HOUR + 130, null])
   })
 })
 
