@@ -17,7 +17,7 @@ pnpm dev:worker   # the API (port 8467), reading the live bucket; the live map, 
 
 A build file that's missing, as when a page from a new deploy asks an edge still serving the old one, is a 404 that nothing caches, not the app's `index.html`; and a page whose lazy chunk fails to load reloads once (at most once a minute).
 
-`scripts/movie.mjs` records `/replay` as an MP4 (it needs Chrome, ffmpeg and both servers above). Times are Eastern:
+`scripts/movie.mjs` records `/replay` as an MP4 (it needs Chrome, ffmpeg and both servers above), or, given a directory instead of an `.mp4`, writes each frame there as a PNG, to compare two builds byte for byte. Times are Eastern:
 
 ```bash
 node scripts/movie.mjs -f 261219T1600 -t 261219T2000 -s 40 -h 1350 -q 'll=40.7420-74.0600+11.35' tmp/movies/evening.mp4
