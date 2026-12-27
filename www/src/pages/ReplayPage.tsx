@@ -1,24 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { codeParam, llzParam, stringParam, useUrlState } from 'use-prms'
+import { llzParam, stringParam, useUrlState } from 'use-prms'
 import { useActions } from 'use-kbd'
 import { useMovieSeek, useReplayClock } from 'tk-replay'
 import type { Map as MaplibreMap } from 'maplibre-gl'
 import { ReplayMap, SpeedKey } from '../components/ReplayMap'
-import { Toggle } from '../components/Toggle'
 import { Timeline } from '../components/Timeline'
 import { countyView } from '../lib/countyView'
 import { hourQuery, useCoverage } from '../lib/data'
 import { clock, dayEnd, dayStart, decodeEt, encodeEt, etDay, longDay, shortDay } from '../lib/et'
+import { RATES, rateLabel, rateParam, stepRate } from '../lib/rates'
 import { BIN_S, defaultStart, HOUR_S, hourOf, nextCovered } from '../lib/replay'
 import { useMode } from '../lib/useMode'
 
 const { floor, max, min } = Math
 
-/** Minutes of the day per second of watching */
-const RATES = { slow: 1, medium: 3, fast: 10 } as const
-type Rate = keyof typeof RATES
-const rateParam = codeParam<Rate>('medium', [['slow', '1'], ['medium', '3'], ['fast', '10']])
 const viewParam = llzParam({ default: countyView() })
 const timeParam = stringParam()
 /** Trails cover about this long on screen, within what a track file holds before its hour (`LEAD_S`) */
@@ -60,7 +56,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   const ready = useCallback((t: number) => loaded.current === hourOf(t) || nextCovered(covered, t) !== t, [covered])
   const next = useCallback((t: number) => nextCovered(covered, t), [covered])
   const [t, setT] = useReplayClock({
-    start: (url ? decodeEt(url) : null) ?? start, rate: RATES[rate] * 60, playing, ready, next,
+    start: (url ? decodeEt(url) : null) ?? start, rate: rate * 60, playing, ready, next,
     onEnd: () => setPlaying(false),
   })
   const [first] = useState(t)
@@ -102,7 +98,9 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     'replay:play': { label: 'Play / pause', group: 'Replay', keywords: ['animation', 'stop', 'start'], defaultBindings: ['space', 'k'], handler: toggle },
     'replay:back': { label: 'Back 10 minutes', group: 'Replay', defaultBindings: ['arrowleft'], handler: () => seek(nextCovered(covered, t - 600) ?? t) },
     'replay:forward': { label: 'Forward 10 minutes', group: 'Replay', defaultBindings: ['arrowright'], handler: () => seek(nextCovered(covered, t + 600) ?? t) },
-    'replay:rate': { label: 'Change speed', group: 'Replay', keywords: ['fast', 'slow'], defaultBindings: ['x'], handler: () => setRate(rate === 'slow' ? 'medium' : rate === 'medium' ? 'fast' : 'slow') },
+    'replay:rate': { label: 'Change speed', group: 'Replay', keywords: ['fast', 'slow'], defaultBindings: ['x'], handler: () => setRate(rate === RATES.at(-1) ? RATES[0] : stepRate(rate, 1)) },
+    'replay:faster': { label: 'Faster', group: 'Replay', keywords: ['speed'], defaultBindings: [']'], handler: () => setRate(stepRate(rate, 1)) },
+    'replay:slower': { label: 'Slower', group: 'Replay', keywords: ['speed'], defaultBindings: ['['], handler: () => setRate(stepRate(rate, -1)) },
     'replay:all': { label: 'Show all routes', group: 'Replay', defaultBindings: [], handler: () => setRoute(undefined) },
     ...Object.fromEntries((routes ?? []).map(r => [`route:${r}`, {
       label: `Show only route ${r}`, group: 'Routes', keywords: ['bus', 'line'], handler: () => setRoute(r),
@@ -124,7 +122,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   }, [movie, first, movieSeek])
   const map = (
     <ReplayMap
-      hour={data ?? null} t={t} trail={trailFor(RATES[rate])} route={route ?? null} onRoute={r => setRoute(r ?? undefined)}
+      hour={data ?? null} t={t} trail={trailFor(rate)} route={route ?? null} onRoute={r => setRoute(r ?? undefined)}
       llz={llz} onMove={setLlz} mode={mode} palette={palette} movie={movie} onFrame={movie ? onFrame : undefined}
     />
   )
@@ -153,10 +151,15 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
             {routes?.map(r => <option key={r} value={r}>{r}</option>)}
           </select>
         </label>
-        <Toggle
-          legend="Each second shows" value={rate} onChange={setRate}
-          options={[{ value: 'slow', label: '1\u00a0min' }, { value: 'medium', label: '3\u00a0min' }, { value: 'fast', label: '10\u00a0min' }]}
-        />
+        <label className="pick speed">Each second shows
+          <span>
+            <input
+              type="range" min={0} max={RATES.length - 1} step={1} value={RATES.indexOf(rate as typeof RATES[number])}
+              onChange={e => setRate(RATES[Number(e.target.value)])} aria-valuetext={rateLabel(rate)}
+            />
+            <output>{rateLabel(rate)}</output>
+          </span>
+        </label>
       </div>
       <div className="replay-frame">
         {map}

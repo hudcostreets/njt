@@ -489,6 +489,21 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
     border-radius: 6px;
   }
 }
+// The speed: a slider over `lib/rates.ts`' stops, and the one picked
+.speed {
+  > span {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 3.1rem;
+    padding: 0 0.8rem;
+    background: var(--toggle-bg);
+    border: 1px solid var(--toggle-border);
+    border-radius: 6px;
+  }
+  input { flex: 1; min-width: 9rem; margin: 0; accent-color: var(--toggle-active-bg); cursor: pointer; }
+  output { min-width: 3.6em; font-size: 1rem; color: var(--text); font-variant-numeric: tabular-nums; text-align: right; }
+}
 .replay-frame { position: relative; }
 .now {
   position: absolute;
@@ -548,6 +563,7 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
 }
 @media (max-width: 640px) {
   .pick { flex: 1; }
+  .map-controls > .speed { grid-column: span 2; }
   .timeline .hours span:nth-child(even) { display: none; }
 }
 
