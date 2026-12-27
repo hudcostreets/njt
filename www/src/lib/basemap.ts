@@ -98,7 +98,7 @@ function tuneBasemap(map: Map, mode: Mode): string | undefined {
 
 /** A map of the county, with this site's controls.
  *  @param onStyle Called when the background is ready for data layers, now and after each `setMode` */
-export function createMap({ container, llz: { lat, lng, zoom }, mode, minZoom = 9, interactive = true, credit = 'Bus data: NJ TRANSIT', onStyle, onMove }: {
+export function createMap({ container, llz: { lat, lng, zoom }, mode, minZoom = 9, interactive = true, credit = 'Bus data: NJ TRANSIT', pixelRatio, keepPixels = false, onStyle, onMove }: {
   container: HTMLElement
   llz: LLZ
   mode: Mode
@@ -106,6 +106,10 @@ export function createMap({ container, llz: { lat, lng, zoom }, mode, minZoom = 
   interactive?: boolean
   /** Where the data on top comes from, beside the basemap's credits */
   credit?: string
+  /** Canvas pixels per CSS pixel; the screen's by default */
+  pixelRatio?: number | undefined
+  /** The canvas keeps its pixels after each frame is shown, so that another canvas can copy them (videos) */
+  keepPixels?: boolean
   onStyle: (map: Map, firstLabel: string | undefined) => void
   onMove: (llz: LLZ) => void
 }): {
@@ -123,6 +127,8 @@ export function createMap({ container, llz: { lat, lng, zoom }, mode, minZoom = 
     dragRotate: false,
     ...interactive ? FOCUS_TO_ZOOM : { interactive },
     attributionControl: false,
+    ...pixelRatio ? { pixelRatio } : {},
+    ...keepPixels ? { canvasContextAttributes: { preserveDrawingBuffer: true } } : {},
   })
   map.touchZoomRotate.disableRotation()
   map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: credit }))

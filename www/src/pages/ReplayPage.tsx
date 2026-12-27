@@ -9,6 +9,7 @@ import { Timeline } from '../components/Timeline'
 import { countyView } from '../lib/countyView'
 import { hourQuery, useCoverage } from '../lib/data'
 import { clock, dayEnd, dayStart, decodeEt, encodeEt, etDay, longDay, shortDay } from '../lib/et'
+import { paintDom } from '../lib/paintDom'
 import { RATES, rateLabel, rateParam, stepRate } from '../lib/rates'
 import { BIN_S, defaultStart, HOUR_S, hourOf, nextCovered } from '../lib/replay'
 import { useMode } from '../lib/useMode'
@@ -23,8 +24,13 @@ const trailFor = (rate: number) => max(60, min(300, rate * 60 * TRAIL_S))
 
 declare global {
   interface Window {
-    /** Movie mode (`?mv`): `start` is the URL's `t`; `seek` draws the moment `t` (epoch seconds), resolving once it's on the canvas. For `scripts/movie.mjs`. */
-    __replay?: { start: number, seek: (t: number) => Promise<void> }
+    /**
+     * Movie mode (`?mv`), for `scripts/movie.mjs` and for recording a video (`DownloadVideo`, in an iframe): `start` is
+     * the URL's `t`; `seek` shows the moment `t` (epoch seconds), resolving once it's drawn; `draw` paints the frame
+     * shown onto a canvas, scaled to its width. All it needs comes from the URL: `t`, the view (`ll`, `r`, `x`, `T`),
+     * and `px`, canvas pixels per CSS pixel.
+     */
+    __replay?: { start: number, seek: (t: number) => Promise<void>, draw: (ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D) => void }
   }
 }
 
@@ -42,6 +48,12 @@ const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)'
 function Loaded({ covered, start }: { covered: Map<number, number>, start: number }) {
   const { mode, palette } = useMode()
   const [movie] = useState(() => new URLSearchParams(location.search).has('mv'))
+  // Movie mode's canvas pixels per CSS pixel (`?px=1.5`): a video's size over the page's
+  const [px] = useState(() => {
+    const px = Number(new URLSearchParams(location.search).get('px'))
+    return movie && px > 0 ? px : undefined
+  })
+  const movieRoot = useRef<HTMLDivElement>(null)
   const [url, setUrl] = useUrlState('t', timeParam)
   const [rate, setRate] = useUrlState('x', rateParam)
   const [route, setRoute] = useUrlState('r', stringParam())
@@ -117,13 +129,17 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   }, [movieFrame])
   useEffect(() => {
     if (!movie) return
-    window.__replay = { start: first, seek: movieSeek }
+    window.__replay = {
+      start: first,
+      seek: movieSeek,
+      draw: ctx => { if (movieRoot.current) paintDom(ctx, movieRoot.current, ctx.canvas.width / movieRoot.current.clientWidth) },
+    }
     return () => { delete window.__replay }
   }, [movie, first, movieSeek])
   const map = (
     <ReplayMap
       hour={data ?? null} t={t} trail={trailFor(rate)} route={route ?? null} onRoute={r => setRoute(r ?? undefined)}
-      llz={llz} onMove={setLlz} mode={mode} palette={palette} movie={movie} onFrame={movie ? onFrame : undefined}
+      llz={llz} onMove={setLlz} mode={mode} palette={palette} movie={movie} pixelRatio={px} onFrame={movie ? onFrame : undefined}
     />
   )
   const now = (
@@ -133,7 +149,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
       <span>{!has ? 'Nothing captured' : route ? `Route ${route}` : buses !== undefined && `${buses.toLocaleString()} buses statewide`}</span>
     </div>
   )
-  if (movie) return <div className="movie">{map}{now}<SpeedKey palette={palette} /></div>
+  if (movie) return <div ref={movieRoot} className="movie">{map}{now}<SpeedKey palette={palette} /></div>
   return <>
     <section id="replay">
       <h1>Watch the buses</h1>

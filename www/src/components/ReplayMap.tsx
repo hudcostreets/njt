@@ -34,7 +34,7 @@ function find(hour: Hour, t: number, vehicle: string, hold: number) {
 type Picked = { pinned: boolean } & ({ vehicle: string, train?: never } | { train: PathTrain, vehicle?: never })
 
 /** The moment `t` (epoch seconds) of `hour`: each bus as a dot, trailing where it's been, and any PATH trains */
-export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, llz, onMove, mode, palette, movie, onFrame }: {
+export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, llz, onMove, mode, palette, movie, pixelRatio, onFrame }: {
   /** Null while loading */
   hour: Hour | null
   t: number
@@ -51,8 +51,10 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
   onMove: (llz: LLZ) => void
   mode: Mode
   palette: Palette
-  /** No controls, and the canvas is kept for screenshots */
+  /** No controls, and the canvases keep their pixels, for screenshots and videos */
   movie: boolean
+  /** Canvas pixels per CSS pixel, for a video's size; the screen's by default */
+  pixelRatio?: number | undefined
   /** After each draw: the moment drawn (null with no hour), for movie mode (`useMovieSeek`), and the map */
   onFrame?: (t: number | null, map: MaplibreMap) => void
 }) {
@@ -70,6 +72,8 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
   // Fixed when the map is made
   const withPath = useRef(trains !== undefined)
   const latest = useRef({ llz, mode, onMove, onFrame })
+  // Fixed when the map is made
+  const ratio = useRef(pixelRatio)
   useEffect(() => { latest.current = { llz, mode, onMove, onFrame } })
 
   useEffect(() => {
@@ -79,6 +83,8 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
       mode: latest.current.mode,
       minZoom: 7,
       interactive: !movie,
+      pixelRatio: ratio.current,
+      keepPixels: movie,
       credit: withPath.current ? 'Bus data: NJ TRANSIT · PATH: pa.hccs.dev' : undefined,
       // Quiet the streets a little, so that the buses stand out
       onStyle: (map, firstLabel) => map.addLayer({ id: 'quiet', type: 'background', paint: { 'background-color': PALETTES[latest.current.mode].fade, 'background-opacity': .3 } }, firstLabel),
@@ -86,7 +92,7 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
     })
     map.current = created.map
     setMode.current = created.setMode
-    const deck = new MapboxOverlay({ interleaved: false, layers: [], pickingRadius: 8, onAfterRender: () => latest.current.onFrame?.(drawn.current, created.map) })
+    const deck = new MapboxOverlay({ interleaved: false, useDevicePixels: ratio.current ?? true, layers: [], pickingRadius: 8, onAfterRender: () => latest.current.onFrame?.(drawn.current, created.map) })
     created.map.addControl(deck)
     overlay.current = deck
     const stopFocus = movie ? () => {} : focusToZoom(created.map, container.current!.parentElement!, setFocused)
