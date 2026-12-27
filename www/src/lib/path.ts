@@ -19,6 +19,11 @@ export interface PathTrain {
   headsign: string
   lon: number
   lat: number
+  /** Stopped at, or waiting at a terminal (pa from path b082076; absent before) */
+  stationName?: string
+  /** Between these two */
+  fromName?: string
+  toName?: string
 }
 
 export interface PathTrains {
@@ -38,6 +43,7 @@ function fail(path: string, what: string): never {
 
 const str = (v: unknown, path: string): string => typeof v === 'string' && v ? v : fail(path, 'isn’t a string')
 const num = (v: unknown, path: string): number => typeof v === 'number' && isFinite(v) ? v : fail(path, 'isn’t a number')
+const optStr = (v: unknown, path: string): string | undefined => v === undefined || v === null ? undefined : str(v, path)
 
 /** The fields this site uses, checked; throws for a response it can't draw */
 export function parsePathTrains(json: unknown): PathTrains {
@@ -50,6 +56,11 @@ export function parsePathTrains(json: unknown): PathTrains {
       const at = `trains[${i}]`
       const colors = train.colors
       if (!Array.isArray(colors) || !colors.length || !colors.every(c => typeof c === 'string' && /^[0-9a-f]{6}$/i.test(c))) fail(`${at}.colors`, 'aren’t hex colors')
+      const names = {
+        stationName: optStr(train.stationName, `${at}.stationName`),
+        fromName: optStr(train.fromName, `${at}.fromName`),
+        toName: optStr(train.toName, `${at}.toName`),
+      }
       return {
         line: str(train.line, `${at}.line`),
         name: str(train.name, `${at}.name`),
@@ -57,9 +68,18 @@ export function parsePathTrains(json: unknown): PathTrains {
         headsign: str(train.headsign, `${at}.headsign`),
         lon: num(train.lon, `${at}.lon`),
         lat: num(train.lat, `${at}.lat`),
+        ...Object.fromEntries(Object.entries(names).filter(([, v]) => v !== undefined)),
       }
     }),
   }
+}
+
+/** Where a train is, in words, when pa names its stations: "At Grove Street", "Between Grove Street and Exchange
+ *  Place" */
+export function trainWhere({ stationName, fromName, toName }: PathTrain): string | null {
+  if (stationName) return `At ${stationName}`
+  if (fromName && toName) return `Between ${fromName} and ${toName}`
+  return null
 }
 
 /** The key's rows: each line on the map once, by name */

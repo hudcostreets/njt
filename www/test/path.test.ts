@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parsePathTrains, PATH_FROM, pathLines, pathMoment, pathTrainsUrl, sameTrain, type PathTrain } from '../src/lib/path'
+import { parsePathTrains, PATH_FROM, pathLines, pathMoment, pathTrainsUrl, sameTrain, trainWhere, type PathTrain } from '../src/lib/path'
 
 // Two trains as pa.hccs.dev returns them (2026-12-27), trimmed to the fields this site reads, plus some it ignores
 const RESPONSE = {
@@ -23,6 +23,20 @@ const JSQ: PathTrain = { line: 'JSQ-33S', name: 'Journal Square – 33rd Street'
 describe('parsePathTrains', () => {
   it('keeps the fields this site draws', () => {
     expect(parsePathTrains(RESPONSE)).toEqual({ t: 1798396351.058, trains: [NWK, JSQ] })
+  })
+
+  it('keeps station names where pa sends them (path b082076 on)', () => {
+    const named = {
+      t: 1,
+      trains: [
+        { ...RESPONSE.trains[0], fromName: 'Harrison', toName: 'Journal Square' },
+        { ...RESPONSE.trains[1], stationName: 'Journal Square' },
+      ],
+    }
+    expect(parsePathTrains(named).trains).toEqual([
+      { ...NWK, fromName: 'Harrison', toName: 'Journal Square' },
+      { ...JSQ, stationName: 'Journal Square' },
+    ])
   })
 
   it('names the field it can’t use', () => {
@@ -63,3 +77,14 @@ describe('sameTrain', () => {
     expect(sameTrain([{ ...NWK, lon: -74.0 }], NWK)).toBeNull()
   })
 })
+
+describe('trainWhere', () => {
+  it('says where a train is, when pa names its stations', () => {
+    expect([
+      trainWhere({ ...JSQ, stationName: 'Journal Square' }),
+      trainWhere({ ...NWK, fromName: 'Harrison', toName: 'Journal Square' }),
+      trainWhere(NWK),
+    ]).toEqual(['At Journal Square', 'Between Harrison and Journal Square', null])
+  })
+})
+

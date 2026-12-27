@@ -8,7 +8,7 @@ import type { LLZ } from 'use-prms'
 import { createMap } from '../lib/basemap'
 import { focusToZoom } from '../lib/focusToZoom'
 import { PALETTES, type Mode, type Palette } from '../lib/palette'
-import { type PathTrain, sameTrain } from '../lib/path'
+import { type PathTrain, sameTrain, trainWhere } from '../lib/path'
 import { headsAt, PARKED, SPEEDS, type Heads, type Hour } from '../lib/replay'
 
 const { max, min, round } = Math
@@ -229,7 +229,7 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
             <i style={{ background: `#${train.colors[0]}` }} />
             <b>{train.name}</b>
           </div>
-          <p>To {train.headsign}</p>
+          <p>To {train.headsign}{trainWhere(train) && <><br />{trainWhere(train)}</>}</p>
         </aside>
       )}
       {found && hour && picked && (
