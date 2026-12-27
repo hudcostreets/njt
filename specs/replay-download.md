@@ -8,10 +8,24 @@ From tk's session. Ryan wants visitors to be able to download videos of the repl
 
 ## Pin
 
-Pin every tk package at dist `c34f433` (`c34f433b09540da9749d9f98f8d1e78366718b54`, tk `7276563`). Since `bc2f635` it adds:
-- `tk-replay/record` (`51eb914`): `recordMovie`, `canRecord`, `drawCanvases`, `saveMovie`, and `movieTimes`, which is also exported from the main entry.
-- `909d793`: your footgun, fixed. Only `ready: false` stops the clock's loop. A function is read each frame from the latest props, so an inline one no longer restarts the loop. The ref and `useCallback` workaround in `ReplayPage` can go, but needn't.
-- `7276563`: `replayLayers`' `trailsProps` and `headsProps`, for ctbk. njt doesn't need them.
+Pin every tk package at dist `0f0c40d` (tk `71a4a93`), and add `tk-movie` at the same commit. Since `c34f433`, tk moved the recorder into `tk-movie`, so one page contract serves three exporters: this in-browser recorder, the `tk-movie-render` CLI (Playwright, ffmpeg), and later a hosted export shared by HCCS sites (`tk-movie/worker`, a separate spec).
+- `tk-movie` (main entry, no mediabunny): `movieTimes`, `paintDom` (njt's, with `scale` defaulting to the context's width over `root`'s), `drawCanvases`.
+- `tk-movie/react`: `useMoviePage(page | null)` puts the page on `window.__movie`.
+- `tk-movie/record` (loads mediabunny): `recordPage`, `recordMovie`, `canRecord`, `saveMovie`. `tk-replay/record` is gone.
+- `tk-movie-render -w W -h H -s PX [-g] [-c chrome] URL OUT.mp4|DIR`: a directory gets PNG frames and `movie.json`.
+
+## The page contract
+
+```ts
+window.__movie = {
+  frames: number,             // from the page's own URL
+  fps: number,
+  seek(i): Promise<void>,     // frame index; resolves once drawn
+  draw?(ctx): void,           // for recording in the browser
+}
+```
+
+Movie mode reads its plan from its URL: `?mv&clip=261220T0800-261220T0900&mlen=30&cfps=30` (ctbk's names), with `px` for the canvases' pixel ratio and the view's own params. `times = movieTimes(from, to, mlen, cfps)`, and `seek(i)` is `useMovieSeek`'s `seek(times[i])`. Everything comes from the URL, so a URL describes a whole movie, the same from every exporter.
 
 ## Requirements
 
@@ -19,7 +33,7 @@ Pin every tk package at dist `c34f433` (`c34f433b09540da9749d9f98f8d1e78366718b5
 
 - **Map pixels.** MapLibre clears its drawing buffer after compositing by default, so `drawImage` from its canvas gets nothing. When `movie` is set, pass `canvasContextAttributes: { preserveDrawingBuffer: true }` to `maplibregl.Map`; `createMap` can take a flag for it. Deck's overlay canvas (`interleaved: false`) already preserves its buffer, since luma.gl defaults to that. `overlay.getCanvas()` returns it.
 - **Pixel ratio from the URL**: `?mv&px=1.5` sets MapLibre's `pixelRatio` and the overlay's `useDevicePixels` to 1.5. A frame of the iframe at the video's size divided by 1.5 then has canvases at exactly the video's size, whatever the visitor's screen. This matches movie.mjs's 1.5× drawing. Without `px`, keep `devicePixelRatio` as now; movie.mjs's `deviceScaleFactor: 1.5` gives the same result.
-- **`window.__replay.draw(ctx)`**: paints the frame now shown onto a 2D context the size of the video. That means the background, `drawCanvases(ctx, [map.getCanvas(), overlay.getCanvas()])` (or `drawImage` each), and what movie mode shows as HTML:
+- **`draw(ctx)`** (in `__movie`): paints the frame now shown onto a 2D context the size of the video, through `tk-movie`'s `paintDom`. That means the background, `drawCanvases(ctx, [map.getCanvas(), overlay.getCanvas()])` (or `drawImage` each), and what movie mode shows as HTML:
   - the clock (`.now`);
   - the speed key;
   - the attribution: the basemap's credits and "Bus data: NJ TRANSIT". The basemap's licenses require credit in the video.
@@ -37,18 +51,11 @@ Pin every tk package at dist `c34f433` (`c34f433b09540da9749d9f98f8d1e78366718b5
   - the current view, carried over: `ll`, route filter, theme, trail and hold.
 - **An iframe** of `/replay?mv&px=1.5&t=<from>&<the view's params>` at the size divided by 1.5, shown scaled down to fit (CSS `transform: scale`, which leaves its layout and canvases alone).
   - Keep it visible: a `display: none` or offscreen iframe can have its animation frames throttled, and then MapLibre's and deck's draws, and every seek, stall.
-  - Wait for `iframe.contentWindow.__replay`, then record:
+  - Wait for `iframe.contentWindow.__movie`, then record every frame at the page's fps through its `draw`:
 
   ```ts
-  const { recordMovie } = await import('tk-replay/record')
-  const r = frame.contentWindow.__replay
-  const video = await recordMovie({
-    times: movieTimes(r.start, r.start + length, seconds, 30),
-    seek: r.seek,
-    draw: ctx => r.draw(ctx),
-    width, height, fps: 30,
-    onProgress, signal,
-  })
+  const { recordPage } = await import('tk-movie/record')
+  const video = await recordPage(frame.contentWindow.__movie, { width, height, onProgress, signal })
   ```
 - **Progress and cancel** (an `AbortController`). Cancelling removes the iframe.
 - **When it's done**: a `<video>` preview, the size and length, and **Save**: `saveMovie(video, 'njt-replay-261220T0800-1h')`, or an `<a download>` on an object URL. Revoke the URL when the dialog closes.
@@ -62,8 +69,8 @@ A recording fetches the hours it covers, as watching them would, from the browse
 
 - **Chrome:** record 30 s of Dec 20, 8:00–9:00, at 1080×1080.
   - The video is 30 s at 1080×1080.
-  - Frame *k* matches movie.mjs's frame *k* of the same range and query, `-w 1080 -h 1080 -s 30`. Compare the map and buses away from the overlays pixel by pixel. Overlay text may differ by font rasterization.
+  - Frame *k* matches `tk-movie-render`'s frame *k* of the same URL, `-w 1080 -h 1080 -s 1.5 -g`. Compare the map and buses away from the overlays pixel by pixel. Overlay text may differ by font rasterization.
 - **Cancel** part way: no video, no iframe left, and the page's own replay carries on.
 - **Safari and Firefox:** say what `canRecord` gives at each size, and which codec comes out (an MP4 if H.264, else a WebM).
 - With WebCodecs absent (e.g. `delete window.VideoEncoder` before load), there's no button.
-- movie.mjs's frames are unchanged at `bc2f635` and at the new pin, without `px`. `preserveDrawingBuffer` doesn't change what a screenshot sees.
+- movie.mjs's frames are unchanged at `bc2f635` and at the new pin, without `px`. `preserveDrawingBuffer` doesn't change what a screenshot sees. Once movie mode has `__movie`, movie.mjs (and `__replay`) can give way to `tk-movie-render`.
