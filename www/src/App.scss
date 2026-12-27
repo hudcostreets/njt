@@ -455,11 +455,6 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   // A peer's link to a row (`/data#rail-stations`) lands it a third of the way down, not against the top edge
   tr[id] { scroll-margin-top: 33vh; }
 }
-// In cards, the holder and its links share a line. tk-catalog@7792415 means to, but its `.tk-cat-where { display: flex }`
-// loses to its own `.tk-cat-table td { display: block }`; drop this once tk's rule outranks it.
-@container (max-width: 640px) {
-  .tk-cat-table td.tk-cat-where { display: flex; flex-wrap: wrap; gap: 0.1rem 0; }
-}
 
 @media (max-width: 640px) {
   .app { padding: 0 0.75rem; }

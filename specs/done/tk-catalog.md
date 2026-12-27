@@ -82,3 +82,4 @@ As specced, with these differences:
 
 Checked: `/data` at 1316 px and as a Pixel 7, beside production: the same sections, rows, column widths, row heights and card heights, and the "not extracted yet" rows dimmed. `/data#rail-stations` scrolls to the row and highlights it. The local Worker serves `/catalog.json` with `Access-Control-Allow-Origin: *`, and the file parses with its links resolved against `https://njt.hccs.dev`. After the next deploy, the same check against production.
 
+**Repinned at `8f94c4e` (tk `2b80597`), the same day:** tk took both points above. Its card rule is now `.tk-cat-table td.tk-cat-where`, so `App.scss`'s override is gone, and `DataPage` uses tk-catalog's `useLinkedRow` (njt's, moved there) instead of its own. Rechecked: phone card heights equal production's, and `/data#rail-stations` lands on the row, highlighted.

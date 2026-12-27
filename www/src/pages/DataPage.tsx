@@ -1,6 +1,5 @@
-import { useEffect } from 'react'
 import { useQueries } from '@tanstack/react-query'
-import { CatalogTable, fetchCatalog, mergeCatalogs, type Mode, type Peer, PeerFailed } from 'tk-catalog'
+import { CatalogTable, fetchCatalog, mergeCatalogs, type Mode, type Peer, PeerFailed, useLinkedRow } from 'tk-catalog'
 import { CATALOG, HERE } from '../lib/catalog'
 
 /** Other sites whose catalogs this page lists beside its own (pa.hccs.dev's, once it publishes one) */
@@ -8,19 +7,6 @@ const PEERS: Peer[] = []
 
 /** `sections.ts`'s ids, where they aren't the mode's own, so their `?p=` codes keep working */
 const SECTION: Partial<Record<Mode, string>> = { 'commuter-rail': 'rail' }
-
-/**
- * A peer's link to one of this site's rows (`/data#rail-stations`). The page renders after the browser looked for the
- * row, so navigate to it again once it's there: the browser then scrolls to it and makes it the `:target`.
- */
-function useLinkedRow() {
-  useEffect(() => {
-    const { hash, pathname, search } = location
-    if (!hash || !document.getElementById(decodeURIComponent(hash.slice(1)))) return
-    history.replaceState(history.state, '', pathname + search)
-    location.replace(hash)
-  }, [])
-}
 
 export default function DataPage() {
   const peers = useQueries({ queries: PEERS.map(p => ({ queryKey: ['catalog', p.catalog], queryFn: () => fetchCatalog(p.catalog) })) })

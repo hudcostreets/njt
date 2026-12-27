@@ -108,3 +108,4 @@ As specced, on `main` after `tk-catalog` (`4443640`):
 
 Checked: `tsc -b`, `vite build`, `eslint .` and 36 tests in `www/`. In Chrome at `localhost:8466`: `/health`'s coverage tip moved from cell to cell, level with each (centers within a pixel), and showed on a cell's keyboard focus; in the light theme it was white with a `#bbb` border, from `:root`'s variables (the theme is on `<html data-theme>`, the same element). The `SpeedDial`'s GitHub and theme tips were level with their buttons, 6 px to the left. In the shortcuts modal, Export's "No customizations to export" drew over the modal (z-index 10000 against its 9999). Not checked: touch devices.
 
+**Repinned at `8f94c4e` (tk `2b80597`), the same day,** with the other tk packages. tk-tooltip didn't change between the two commits.

@@ -35,9 +35,9 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.18.4",
-    "tk-catalog": "github:hudcostreets/tk#77924152a428a713bfb8d811630938d6c5316c7b&path:/js/packages/tk-catalog",
-    "tk-toggle": "github:hudcostreets/tk#77924152a428a713bfb8d811630938d6c5316c7b&path:/js/packages/tk-toggle",
-    "tk-tooltip": "github:hudcostreets/tk#77924152a428a713bfb8d811630938d6c5316c7b&path:/js/packages/tk-tooltip",
+    "tk-catalog": "github:hudcostreets/tk#8f94c4e12cdef68243b7a35b301e072259dfcfd0&path:/js/packages/tk-catalog",
+    "tk-toggle": "github:hudcostreets/tk#8f94c4e12cdef68243b7a35b301e072259dfcfd0&path:/js/packages/tk-toggle",
+    "tk-tooltip": "github:hudcostreets/tk#8f94c4e12cdef68243b7a35b301e072259dfcfd0&path:/js/packages/tk-tooltip",
     "use-kbd": "^0.12.0",
     "use-prms": "https://github.com/runsascoded/use-prms#9f401bc19fcd3313062d6c55d0d91c8257295b20",
     "workers-og": "^0.0.27"
