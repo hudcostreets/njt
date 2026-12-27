@@ -1,6 +1,6 @@
 /**
  * Ferry operators whose vendor, Connexionz, publishes their vessels' positions, predictions and alerts as GTFS-RT, and
- * their schedules as GTFS. Seastreak's GTFS has no live feed; the Staten Island Ferry publishes neither.
+ * their schedules as GTFS. Seastreak and the Staten Island Ferry (NYC DOT) publish schedules, but no live feeds we've found.
  */
 import type { Agency, Feed } from './keys';
 

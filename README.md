@@ -123,7 +123,7 @@ NY Waterway's and NYC Ferry's vendor, [Connexionz], publishes both operators' GT
 
 - NY Waterway's vehicle feed is re-stamped every 10 s, NYC Ferry's every 5 s. `tripupdate` predicts only each trip's next stop; `tripupdate2` predicts every stop ahead.
 - NY Waterway's vehicle positions leave `route_id` empty; its trip IDs match its Connexionz GTFS (not the one on [Transitland][tl-nyww], which also has its buses). NY Waterway posts no alerts in its feed.
-- Seastreak publishes a [schedule][seastreak-gtfs] but no live feed. The Staten Island Ferry publishes neither.
+- Seastreak publishes a [schedule][seastreak-gtfs] but no live feed, and so does NYC DOT for the [Staten Island Ferry][siferry-gtfs] (we found no live feed for it).
 - `njt-ferries` archives the live feeds to `ferries/{agency}/wal/` and `njt-monitor` archives the schedules to `ferries/{agency}/static/`. When a new schedule version arrives, `njt-monitor` compares what runs each day, from today on, with the previous version (Connexionz renumbers every trip and service daily, so the files themselves always differ), and writes any changes for riders to `ferries/{agency}/changes/{version}.json`, e.g. `Weekdays, Mon, Jan 4 – Fri, Dec 31 · ER East River: 61 trips changed (Hunters Point South 6:06a: no longer stops at North Williamsburg, …)`. The site's files API doesn't serve `ferries/` yet: NYC Ferry's [developer terms][nycf-dev] grant use "to test, design, and support your products and services", and don't clearly allow passing the raw data on.
 
 ### 5. Related work
@@ -157,6 +157,7 @@ The code is [MIT](LICENSE). That doesn't cover the data, which comes from NJ TRA
 [nycf-gtfs]: http://nycferry.connexionz.net/rtt/public/resource/gtfs.zip
 [tl-nyww]: https://www.transit.land/feeds/f-dr7-nywaterway
 [seastreak-gtfs]: http://seastreak.com/api/transit/google_transit.zip
+[siferry-gtfs]: https://www.transit.land/feeds/f-dr5r7-nycdotsiferry
 [nycf-dev]: https://www.ferry.nyc/developer-tools/
 [data page]: https://njt.hccs.dev/data
 [terms]: https://developer.njtransit.com/terms/
