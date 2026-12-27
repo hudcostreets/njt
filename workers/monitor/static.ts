@@ -1,12 +1,13 @@
 /**
- * Archives every distinct version of NJT's static GTFS zips. RT trip IDs only resolve against the
- * G2 schedule that was live at the time.
+ * Archives every distinct version of NJT's static GTFS zips, and the ferry operators'. RT trip IDs only resolve against
+ * the schedule that was live at the time.
  *
  * Zips stream straight through to R2 (the G2 one is ~60MB; Workers have 128MB of memory). The
  * version is known from the response headers or the zip's first few KB, so when we already have it,
  * the download is cancelled there.
  */
-import { staticKey, staticStateKey } from '../lib/keys';
+import { AGENCIES, gtfsUrl, OPERATORS } from '../lib/ferries';
+import { ferryStatic, staticKey, staticStateKey } from '../lib/keys';
 import type { NjtClient } from '../lib/njt';
 import { feedVersion } from '../lib/zip';
 
@@ -14,6 +15,10 @@ const HEAD_BYTES = 64 * 1024;
 
 export interface Source {
 	name: string;
+	/** Who publishes it, for alerts */
+	label: string;
+	/** Where its versions go; default `static/{name}` */
+	dir?: string;
 	open: (client: NjtClient) => Promise<Response>;
 	version: (res: Response, head: Uint8Array) => Promise<string | null>;
 }
@@ -35,11 +40,20 @@ async function openUrl(url: string): Promise<Response> {
 export const SOURCES: Source[] = [
 	{
 		name: 'bus-g2',
+		label: 'NJT',
 		open: (client) => client.fetch('getGTFS', 300_000),
 		version: (_res, head) => feedVersion(head),
 	},
-	{ name: 'bus-public', open: () => openUrl('https://www.njtransit.com/bus_data.zip'), version: httpVersion },
-	{ name: 'rail-public', open: () => openUrl('https://www.njtransit.com/rail_data.zip'), version: httpVersion },
+	{ name: 'bus-public', label: 'NJT', open: () => openUrl('https://www.njtransit.com/bus_data.zip'), version: httpVersion },
+	{ name: 'rail-public', label: 'NJT', open: () => openUrl('https://www.njtransit.com/rail_data.zip'), version: httpVersion },
+	// Rebuilt daily (`feed_version` is the date), so a new version most days
+	...AGENCIES.map((agency): Source => ({
+		name: agency,
+		label: OPERATORS[agency].name,
+		dir: ferryStatic(agency),
+		open: () => openUrl(gtfsUrl(agency)),
+		version: httpVersion,
+	})),
 ];
 
 /** Result of the latest check of one source (`state/static/{source}.json`). Times are epoch seconds. */
@@ -96,7 +110,7 @@ async function store(source: Source, client: NjtClient, bucket: R2Bucket): Promi
 		await reader.cancel();
 		throw new Error(`${source.name}: unusable version ${JSON.stringify(version)}`);
 	}
-	const key = staticKey(source.name, version);
+	const key = staticKey(source.name, version, source.dir);
 	if (await bucket.head(key)) {
 		await reader.cancel();
 		return { version, key, bytes, isNew: false };

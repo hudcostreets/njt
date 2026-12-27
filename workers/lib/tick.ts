@@ -7,7 +7,7 @@ export interface Sample {
 	/** The feed's own `FeedHeader.timestamp` */
 	header_ts?: number;
 	bytes?: number;
-	/** Cloudflare location NJT's API was reached through, e.g. `IAD`: shows where our fetch ran */
+	/** Cloudflare location the feed was reached through, e.g. `IAD`, when it says: shows where our fetch ran */
 	colo?: string;
 	/** `unchanged`: entities byte-identical to the last write (the header timestamp may still have advanced) */
 	outcome: 'written' | 'unchanged' | 'error';
@@ -15,10 +15,11 @@ export interface Sample {
 	error?: string;
 }
 
-/** What one cron tick of the poller did (`ticks/{date}/{HH-MM}.json`). */
-export interface Tick {
+/** What one cron tick of a poller did: NJT's (`ticks/{date}/{HH-MM}.json`, by feed), or the ferries'
+ *  (`ferries/ticks/{date}/{HH-MM}.json`, by `{agency}/{feed}`). */
+export interface Tick<K extends string = Feed> {
 	scheduled_at: number;
 	started_at: number;
 	ended_at: number;
-	samples: Record<Feed, Sample[]>;
+	samples: Record<K, Sample[]>;
 }

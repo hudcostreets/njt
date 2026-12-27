@@ -43,13 +43,13 @@ export const RULES: Rule<Health>[] = [
 			return `:rotating_light: *NJT \`${feed}\` feed stale*: last ${what} ${fmt(age)}${last_error ? `. Latest error: \`${last_error.replaceAll('`', "'")}\`` : ''}`;
 		},
 	})),
-	...SOURCES.map(({ name }): Rule<Health> => ({
+	...SOURCES.map(({ name, label }): Rule<Health> => ({
 		id: `static-stale-${name}`,
 		description: `\`${name}\` schedule checks are working`,
 		check: (h) => {
 			const { checked_at, error } = h.static[name];
 			if (ago(h.computed_at, checked_at ?? h.poller.started_at) <= STATIC_STALE_H * 3600) return null;
-			return `:warning: *NJT \`${name}\` schedule not checked*: last success ${fmt(ago(h.computed_at, checked_at))}${error ? `. Latest error: \`${error.replaceAll('`', "'")}\`` : ''}`;
+			return `:warning: *${label} \`${name}\` schedule not checked*: last success ${fmt(ago(h.computed_at, checked_at))}${error ? `. Latest error: \`${error.replaceAll('`', "'")}\`` : ''}`;
 		},
 	})),
 ];

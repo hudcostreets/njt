@@ -86,8 +86,9 @@ Docs: [BUSDATA PDF][busdata-pdf], [bus GTFS(-RT) G2 PDF][bus-gtfsrt-pdf], [RailD
 
 [`workers/`](workers) archives the bus feeds to Cloudflare R2 (design: [`specs/gtfs-archive.md`](specs/gtfs-archive.md)):
 - `njt-poller` saves every vehicle-position update, plus trip updates and alerts every minute.
-- `njt-monitor` saves each new schedule version, totals each hour into `history/`, serves [`/health`][health], and posts problems to Slack.
+- `njt-monitor` saves each new schedule version (NJT's and the ferries'), totals each hour into `history/`, serves [`/health`][health], and posts problems to Slack.
 - `njt-fetch` makes the other two's NJT requests from the US.
+- `njt-ferries` saves the [ferry feeds](#4-ferries) the same way, under `ferries/`.
 - `njt-tracks` turns each finished hour of vehicle positions into one small file of bus movement, for the site's replay.
 - `njt-tables` turns each finished hour of trip updates and alerts into parquet tables under `derived/` (about 70× smaller): each trip with its cancellation and delay, each stop's predictions as they changed, and each alert with when it appeared and went away ([columns](specs/gtfs-archive.md#tables)). `pnpm tables:local <hour> [<hour>]` (e.g. `2026-12-20T21`) builds the same files on a laptop from the public archive.
 
@@ -112,7 +113,20 @@ Public-records (OPRA) responses gathered by HCCS volunteers, 2022–25. Mostly P
 
 Received but not in Drive yet: FY25 fare recovery + ridership (bus and light rail), and HBLR fare recovery.
 
-### 4. Related work
+### 4. Ferries
+NY Waterway's and NYC Ferry's vendor, [Connexionz], publishes both operators' GTFS-RT feeds (vessel positions, predictions for every stop ahead, alerts) and GTFS schedules, with no account needed. Each schedule is rebuilt daily with a rolling calendar.
+
+| Operator | Routes | Live feeds | Schedule |
+|---|---|---|---|
+| NY Waterway | 14 | `nywaterway.connexionz.net/rtt/public/utility/gtfsrealtime.aspx/{vehicleposition,tripupdate2,alert}` | [`gtfs.zip`][nyww-gtfs] |
+| NYC Ferry | 7 | `nycferry.connexionz.net/rtt/public/utility/gtfsrealtime.aspx/{vehicleposition,tripupdate2,alert}` | [`gtfs.zip`][nycf-gtfs] |
+
+- NY Waterway's vehicle feed is re-stamped every 10 s, NYC Ferry's every 5 s. `tripupdate` predicts only each trip's next stop; `tripupdate2` predicts every stop ahead.
+- NY Waterway's vehicle positions leave `route_id` empty; its trip IDs match its Connexionz GTFS (not the one on [Transitland][tl-nyww], which also has its buses). NY Waterway posts no alerts in its feed.
+- Seastreak publishes a [schedule][seastreak-gtfs] but no live feed. The Staten Island Ferry publishes neither.
+- `njt-ferries` archives the live feeds to `ferries/{agency}/wal/` and `njt-monitor` archives the schedules to `ferries/{agency}/static/`. The site's files API doesn't serve `ferries/` yet: NYC Ferry's [developer terms][nycf-dev] grant use "to test, design, and support your products and services", and don't clearly allow passing the raw data on.
+
+### 5. Related work
 - [Hudson County Bus Service][hcbs] (by [@brittanyjeffery], an HCCS volunteer): 54 routes clipped to Hudson County, ranked by scheduled trips (weekday/Sat/Sun, AM/PM peak, peak hour, span), built from the static bus GTFS via Transitland. It uses trips as a stand-in for ridership.
 - [njtracks.app] (uses the [`bamnet/njtapi`] Go wrapper): rail; archives its own delay history.
 
@@ -138,6 +152,12 @@ The code is [MIT](LICENSE). That doesn't cover the data, which comes from NJ TRA
 [`rail_data.zip`]: https://www.njtransit.com/rail_data.zip
 [tl-bus]: https://www.transit.land/feeds/f-dr5-nj~transit~bus
 [health]: https://njt-monitor.hccs-ctbk.workers.dev/health
+[Connexionz]: https://www.connexionz.com
+[nyww-gtfs]: https://nywaterway.connexionz.net/rtt/public/resource/gtfs.zip
+[nycf-gtfs]: http://nycferry.connexionz.net/rtt/public/resource/gtfs.zip
+[tl-nyww]: https://www.transit.land/feeds/f-dr7-nywaterway
+[seastreak-gtfs]: http://seastreak.com/api/transit/google_transit.zip
+[nycf-dev]: https://www.ferry.nyc/developer-tools/
 [data page]: https://njt.hccs.dev/data
 [terms]: https://developer.njtransit.com/terms/
 [reg]: https://developer.njtransit.com/registration/

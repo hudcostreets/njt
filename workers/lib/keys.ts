@@ -18,13 +18,27 @@ export function parseMinute(key: string): number {
 	return Date.parse(`${m[1]}T${m[2]}:${m[3]}:00Z`);
 }
 
+/** NJT's raw snapshots. Other agencies' sit under their own folders (`ferryWal`). */
+export const WAL = 'wal/';
+
 /** Raw snapshot: named by the feed's own header timestamp, plus a content hash so that two
  *  different payloads stamped with the same second can't overwrite each other. */
-export const walKey = (feed: Feed, headerTs: number, sha256: string): string =>
-	`wal/${feed}/${dateStr(headerTs * 1000)}/${iso(headerTs * 1000).slice(11, 19).replaceAll(':', '')}Z-${sha256.slice(0, 8)}.pb`;
+export const walKey = (feed: Feed, headerTs: number, sha256: string, wal = WAL): string =>
+	`${wal}${feed}/${dateStr(headerTs * 1000)}/${iso(headerTs * 1000).slice(11, 19).replaceAll(':', '')}Z-${sha256.slice(0, 8)}.pb`;
 
 /** Where a feed's snapshots from `ms` on start, in key order */
-export const walFrom = (feed: Feed, ms: number): string => `wal/${feed}/${dateStr(ms)}/${iso(ms).slice(11, 19).replaceAll(':', '')}Z`;
+export const walFrom = (feed: Feed, ms: number, wal = WAL): string => `${wal}${feed}/${dateStr(ms)}/${iso(ms).slice(11, 19).replaceAll(':', '')}Z`;
+
+/**
+ * Ferry operators (`ferries.ts`), archived under `ferries/{agency}/`: their feeds (`wal/`, by `../ferries`) and
+ * schedules (`static/`, by `../monitor`). The site's files API doesn't serve this folder: their terms don't clearly
+ * allow passing the raw data on.
+ */
+export type Agency = 'nyww' | 'nycferry';
+export const FERRIES = 'ferries/';
+export const ferryWal = (agency: Agency): string => `${FERRIES}${agency}/wal/`;
+export const ferryStatic = (agency: Agency): string => `${FERRIES}${agency}/static`;
+export const ferryTickKey = (ms: number): string => `${FERRIES}ticks/${minuteStr(ms)}.json`;
 
 export const TRACKS_PREFIX = 'derived/tracks/v1/';
 /** One UTC hour of bus movement (`tracks.ts`) */
@@ -68,7 +82,8 @@ export const scheduleKey = (id: string, product: ScheduleProduct): string => `${
 
 export const heartbeatKey = (ms: number): string => `heartbeat/${minuteStr(ms)}.txt`;
 export const tickKey = (ms: number): string => `ticks/${minuteStr(ms)}.json`;
-export const staticKey = (source: string, version: string): string => `static/${source}/${version}.zip`;
+/** A schedule version. `dir` defaults to `static/{source}`. */
+export const staticKey = (source: string, version: string, dir = `static/${source}`): string => `${dir}/${version}.zip`;
 export const staticStateKey = (source: string): string => `state/static/${source}.json`;
 export const historyKey = (date: string): string => `history/${date}.json`;
 export const HEALTH_KEY = 'state/health.json';

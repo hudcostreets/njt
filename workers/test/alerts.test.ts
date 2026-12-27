@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import type { Health } from '../monitor/health';
 import { feedHealth } from '../monitor/health';
 import { RULES } from '../monitor/rules';
+import { SOURCES } from '../monitor/static';
 import type { Tick } from '../lib/tick';
 
 const NOW = 1_766_000_000;
@@ -12,7 +13,7 @@ const healthy: Health = {
 	poller: { started_at: NOW - 86_400, last_tick: NOW - 120, window_min: 60, skipped: 2, died: 0 },
 	// An old `alerts` header timestamp is normal
 	feeds: { vehicles: feed(90), trips: feed(120), alerts: feed(5065, 120) },
-	static: { 'bus-g2': stat(3000), 'bus-public': stat(3000), 'rail-public': stat(3000) },
+	static: Object.fromEntries(SOURCES.map(({ name }) => [name, stat(3000)])),
 };
 const firing = (h: Health) => Object.fromEntries(RULES.flatMap((r) => { const text = r.check(h); return text ? [[r.id, text]] : []; }));
 
@@ -25,7 +26,7 @@ test('no rule fires in an archive\'s first minutes', () => {
 	const h = {
 		...healthy,
 		poller: { started_at: NOW - 240, last_tick: NOW - 180, window_min: 2, skipped: 0, died: 1 },
-		static: { 'bus-g2': none, 'bus-public': none, 'rail-public': none },
+		static: Object.fromEntries(SOURCES.map(({ name }) => [name, none])),
 	};
 	expect(firing(h)).toEqual({});
 });
@@ -40,13 +41,14 @@ test('stale feed, missing minutes and failed schedule checks', () => {
 		...healthy,
 		poller: { ...healthy.poller, skipped: 5, died: 1 },
 		feeds: { ...healthy.feeds, trips: { ...feed(600), errors: 10, last_error: 'HTTP 500: `oops`' }, alerts: feed(600) },
-		static: { ...healthy.static, 'bus-g2': { ...stat(0), checked_at: null, error: 'no zip' } },
+		static: { ...healthy.static, 'bus-g2': { ...stat(0), checked_at: null, error: 'no zip' }, nyww: { ...stat(8 * 3600), error: 'HTTP 503' } },
 	};
 	expect(firing(h)).toEqual({
 		'minutes-missing': ':warning: *NJT poller gaps*: 6 of the last 60 minutes missing (5 skipped by Cloudflare, 1 died partway)',
 		'feed-stale-trips': ":rotating_light: *NJT `trips` feed stale*: last feed timestamp 10 min ago. Latest error: `HTTP 500: 'oops'`",
 		'feed-stale-alerts': ':rotating_light: *NJT `alerts` feed stale*: last successful poll 10 min ago',
 		'static-stale-bus-g2': ':warning: *NJT `bus-g2` schedule not checked*: last success never. Latest error: `no zip`',
+		'static-stale-nyww': ':warning: *NY Waterway `nyww` schedule not checked*: last success 8.0h ago. Latest error: `HTTP 503`',
 	});
 });
 

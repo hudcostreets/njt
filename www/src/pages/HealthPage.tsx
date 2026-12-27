@@ -15,6 +15,8 @@ const SOURCES: Record<string, string> = {
   'bus-g2': 'Bus, matching the live feeds',
   'bus-public': 'Bus, public download',
   'rail-public': 'Rail, public download',
+  nyww: 'NY Waterway ferries',
+  nycferry: 'NYC Ferry',
 }
 
 const fmt = (options: Intl.DateTimeFormatOptions) => {
