@@ -7,7 +7,7 @@ import { useMoviePage } from 'tk-movie/react'
 import { useMovieSeek, useReplayClock } from 'tk-replay'
 import type { Map as MaplibreMap } from 'maplibre-gl'
 import { ReplayMap, SpeedKey } from '../components/ReplayMap'
-import { DownloadVideo } from '../components/DownloadVideo'
+import { canMakeVideos, VideoButton, VideoMaker } from '../components/DownloadVideo'
 import { Timeline } from '../components/Timeline'
 import { countyView } from '../lib/countyView'
 import { hourQuery, useCoverage } from '../lib/data'
@@ -126,6 +126,9 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   // `tk-movie-render`. Everything it needs comes from the URL: its frames (`clip`, `mlen`, `cfps`), the view (`ll`, `r`,
   // `x`, `T`) and `px`, the canvases' pixels per CSS pixel
   const mapRef = useRef<MaplibreMap | null>(null)
+  // Framing a video (`VideoMaker`), over the map's frame
+  const [framing, setFraming] = useState(false)
+  const [frameBox, setFrameBox] = useState<HTMLDivElement | null>(null)
   const movieReady = useCallback((t: number) => loaded.current === hourOf(t), [])
   const { seek: movieSeek, onFrame: movieFrame } = useMovieSeek({ on: movie, setT, ready: movieReady, map: () => mapRef.current })
   const onFrame = useCallback((t: number | null, map: MaplibreMap) => {
@@ -142,6 +145,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     <ReplayMap
       hour={data ?? null} t={t} trail={trailFor(rate)} route={route ?? null} onRoute={r => setRoute(r ?? undefined)}
       llz={llz} onMove={setLlz} mode={mode} palette={palette} movie={movie} pixelRatio={px} onFrame={movie ? onFrame : undefined}
+      keepFocus={framing}
     />
   )
   const now = (
@@ -179,9 +183,9 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
           </span>
         </label>
       </div>
-      <div className="replay-frame">
+      <div ref={setFrameBox} className={framing ? 'replay-frame framing' : 'replay-frame'}>
         {map}
-        {now}
+        {!framing && now}
         {error && <p className="map-error" role="alert">This hour didn&rsquo;t load: {error.message}</p>}
       </div>
       <div className="player">
@@ -189,8 +193,14 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d={playing ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M8 5v14l11-7z'} /></svg>
         </button>
         <Timeline covered={covered} start={from} end={to} t={t} onSeek={seek} />
-        <DownloadVideo t={t} covered={covered} llz={llz} route={route ?? null} mode={mode} onOpen={pause} />
+        {canMakeVideos && <VideoButton active={framing} onClick={() => { pause(); setFraming(f => !f) }} />}
       </div>
+      {framing && frameBox && (
+        <VideoMaker box={frameBox} t={t} covered={covered} llz={llz} route={route ?? null} mode={mode} onRecord={pause} onClose={() => setFraming(false)}>
+          {now}
+          <SpeedKey palette={palette} />
+        </VideoMaker>
+      )}
       <SpeedKey palette={palette} />
     </section>
 

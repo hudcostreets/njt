@@ -195,7 +195,7 @@ export function BusMap({ data, stops, county, view, colorBy, show, mode, palette
       const hit = find(e.point, [1, 4, 8, 14])
       setPicked(hit && { ...hit, point: e.point, pinned: true })
     })
-    const stopFocus = focusToZoom(map, container.current!.parentElement!, setFocused)
+    const { stop: stopFocus } = focusToZoom(map, container.current!.parentElement!, setFocused)
     return () => {
       stopFocus()
       setFocused(false)

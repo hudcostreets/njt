@@ -550,17 +550,41 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   background: var(--toggle-bg);
   -webkit-tap-highlight-color: transparent;
   &:hover { background: var(--toggle-hover); color: var(--text); }
+  &[aria-pressed='true'] { border-color: var(--toggle-active-bg); color: var(--toggle-active-text); background: var(--toggle-active-bg); }
   svg { display: block; }
 }
-.video-dialog {
-  width: min(32rem, calc(100vw - 2rem));
-  box-sizing: border-box;
-  padding: 1rem 1.25rem 1.25rem;
+// The video's frame, over the map while it's framed: the rest dimmed, and the movie page's overlays, at its size scaled to
+// the frame's. Over deck's canvas (a control, in MapLibre's top-left corner), under the other corners' controls, which
+// stay usable
+.replay-frame.framing {
+  overflow: hidden;
+  border-radius: 8px;
+  :is(.maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-right) { z-index: 3; }
+}
+.video-frame {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  outline: 2px solid #fff;
+  box-shadow: 0 0 0 200vmax rgba(0, 0, 0, .6);
+  .movie-overlays { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  // As MapLibre draws them, open
+  .credits {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    max-width: calc(100% - 20px);
+    box-sizing: border-box;
+    margin: 10px;
+    padding: 2px 8px;
+    border-radius: 12px;
+    color: #333;
+    background: #fff;
+    font: 11px / 20px "Helvetica Neue", Arial, Helvetica, sans-serif;
+  }
+}
+.video-panel, .video-dialog {
   color: var(--text);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  &::backdrop { background: rgba(0, 0, 0, .55); }
   header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
   h2 { margin: 0; font-size: 1.15rem; }
   .close { border: 0; background: none; color: var(--text-muted); font-size: 1.6rem; line-height: 1; cursor: pointer; &:hover { color: var(--text); } }
@@ -568,12 +592,29 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   .video-summary { color: var(--text-muted); font-size: 0.85rem; }
   > button:not(.close), .video-actions button { padding: 0.5rem 1rem; border: 1px solid var(--toggle-border); border-radius: 6px; color: var(--text); background: var(--toggle-bg); cursor: pointer; font: inherit; }
   button.go { border-color: var(--toggle-active-bg); color: var(--toggle-active-text); background: var(--toggle-active-bg); &:disabled { opacity: .5; cursor: default; } }
-  // The movie page at the video's size over its pixel ratio, scaled down to fit; not to be touched while it records
+  .map-error { margin: 0.75rem 0 0; }
+}
+.video-panel {
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem 1rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  > p { margin: 0.5rem 0; }
+}
+.video-dialog {
+  width: min(32rem, calc(100vw - 2rem));
+  box-sizing: border-box;
+  padding: 1rem 1.25rem 1.25rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  &::backdrop { background: rgba(0, 0, 0, .55); }
+  // The movie page at its size, scaled down to fit; not to be touched while it records
   .video-preview { margin: 0.75rem auto; overflow: hidden; border-radius: 6px; iframe { display: block; border: 0; transform-origin: 0 0; pointer-events: none; } }
   video { display: block; margin: 0.75rem auto; border-radius: 6px; background: #000; }
   progress { width: 100%; }
   .video-actions { display: flex; gap: 0.5rem; }
-  .map-error { margin: 0.75rem 0 0; }
 }
 .timeline {
   flex: 1;
@@ -598,11 +639,33 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   z-index: 10000;
   background: var(--bg);
   .bus-map { height: 100%; border: 0; border-radius: 0; }
-  .now { top: 24px; left: 24px; b { font-size: 2.6rem; } font-size: 1.1rem; }
-  .map-key { position: absolute; left: 24px; bottom: 52px; margin: 0; padding: 0.5rem 0.9rem; border-radius: 8px; background: color-mix(in srgb, var(--bg) 82%, transparent); }
   // The credits stay open, so a video has no use for their (i) button
   .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { display: none; }
   .maplibregl-ctrl-attrib.maplibregl-compact-show { padding-right: 8px; }
+}
+// The movie page's overlays, laid out by its width: in `?mv`, and in the frame of a video being framed. A phone's width
+// looks as the map does on a phone; a wider page has a bigger clock and key
+.movie, .movie-overlays {
+  container: movie / inline-size;
+  .map-key {
+    position: absolute;
+    left: 12px;
+    // Over the credits, which take two lines this narrow
+    bottom: 58px;
+    max-width: calc(100% - 24px);
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0.4rem 0.8rem;
+    gap: 0.15rem 0.9rem;
+    justify-content: flex-start;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+  }
+}
+@container movie (min-width: 600px) {
+  .now { top: 24px; left: 24px; font-size: 1.1rem; b { font-size: 2.6rem; } }
+  .map-key { left: 24px; bottom: 52px; padding: 0.5rem 0.9rem; gap: 0.25rem 1.2rem; font-size: 0.88rem; }
 }
 @media (max-width: 640px) {
   .pick { flex: 1; }

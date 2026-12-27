@@ -169,7 +169,7 @@ export function RouteMap({ data, county, layout, width, mode, palette, llz, onMo
       if (hit) setHover({ ...hit, point: e.point })
       latest.current.onRoute(hit?.route ?? null)
     })
-    const stopFocus = focusToZoom(map, container.current!.parentElement!, setFocused)
+    const { stop: stopFocus } = focusToZoom(map, container.current!.parentElement!, setFocused)
     return () => {
       stopFocus()
       setFocused(false)

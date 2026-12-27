@@ -1,18 +1,79 @@
-/** What a downloaded video of `/replay` covers, and the movie-mode page that draws it. DOM-free. */
+/** What a downloaded video of `/replay` covers, how it's framed, and the movie-mode page that draws it. DOM-free. */
 import { llzParam, type LLZ } from 'use-prms'
 import { dayEnd, encodeEt, etDay } from './et'
 import type { Mode } from './palette'
 import { nearestRate, rateParam } from './rates'
 import { BIN_S } from './replay'
 
-const { floor, max, round } = Math
+const { abs, ceil, exp, floor, log, log2, max, min, round } = Math
 
-export const SIZES = {
-  square: { label: 'Square', width: 1080, height: 1080 },
-  landscape: { label: 'Landscape', width: 1920, height: 1080 },
-  portrait: { label: 'Portrait', width: 1080, height: 1920 },
+export type Dims = { width: number, height: number }
+
+/** A video's shape, as its width to its height */
+export const SHAPES = {
+  square: { label: 'Square', aspect: [1, 1] },
+  wide: { label: 'Wide', aspect: [16, 9] },
+  tall: { label: 'Tall', aspect: [9, 16] },
 } as const
-export type Size = keyof typeof SIZES
+export type Shape = keyof typeof SHAPES
+
+/** A video's short side, in pixels: how sharp it is, and how big a file. Its layout is the frame's, whichever this is */
+export const RESOLUTIONS = [540, 720, 1080] as const
+export type Resolution = typeof RESOLUTIONS[number]
+
+/** A video's pixels */
+export function videoSize(shape: Shape, short: Resolution): Dims {
+  const [w, h] = SHAPES[shape].aspect
+  return w < h ? { width: short, height: short * h / w } : { width: short * w / h, height: short }
+}
+
+/** The shape nearest a box's: the default for framing a video on it */
+export function nearestShape({ width, height }: Dims): Shape {
+  const off = (s: Shape) => abs(log(SHAPES[s].aspect[0] / SHAPES[s].aspect[1]) - log(width / height))
+  return (Object.keys(SHAPES) as Shape[]).reduce((a, b) => off(b) < off(a) ? b : a)
+}
+
+/** The movie page's least short side, CSS px: a smaller frame is drawn this size, so its clock and key don't crowd it */
+export const MIN_PAGE = 360
+
+export type Framing = {
+  /** On the map, CSS px: the shape, as large as fits with a margin, and centered, so that the map's center is the video's */
+  frame: Dims & { left: number, top: number }
+  /** The movie page that draws the video: the frame's size (or `MIN_PAGE`), in whole CSS px, so it lays out the same */
+  page: Dims
+  /** The frame's size over the page's: about 1, or less where the page is held to `MIN_PAGE` */
+  scale: number
+}
+
+/** Framing a video of `shape` on a map `box` (CSS px) */
+export function framing(box: Dims, shape: Shape, margin = 16): Framing {
+  const [aw, ah] = SHAPES[shape].aspect
+  // In units of the aspect, so that both of the page's sides are whole pixels
+  const fit = min((box.width - 2 * margin) / aw, (box.height - 2 * margin) / ah)
+  const n = max(ceil(MIN_PAGE / min(aw, ah)), round(fit))
+  const [width, height] = [aw * fit, ah * fit]
+  return {
+    frame: { width, height, left: (box.width - width) / 2, top: (box.height - height) / 2 },
+    page: { width: aw * n, height: ah * n },
+    scale: fit / n,
+  }
+}
+
+/** The view the movie page needs to show what the frame does: the same center, zoomed in as much as the page is larger */
+export const frameView = ({ lat, lng, zoom }: LLZ, scale: number): LLZ => ({ lat, lng, zoom: zoom - log2(scale) })
+
+/**
+ * How many bytes a video comes to, at most: the bitrate mediabunny aims for at `tk-movie`'s quality (`'high'`), in
+ * H.264. A phone's hardware encoder hits it (22.9 MB for 1080 × 1920 × 30 s); desktop Chrome encodes at a fixed quality,
+ * and a dark map comes to about half. Browsers that record WebM (VP9) need about 0.6 of it.
+ */
+export function videoBytes({ width, height }: Dims, seconds: number): number {
+  const bitrate = 3e6 * (width * height / (1920 * 1080)) ** 0.95 * 0.3 * exp(2.5538 * 0.75)
+  return bitrate * seconds / 8
+}
+
+/** `6.1 MB`, `23 MB` */
+export const mb = (bytes: number): string => `${+(bytes / 1e6).toPrecision(2)}\u00a0MB`
 
 /** How much of the day, in seconds; `day`: to its end */
 export const RANGES = { '30m': 1800, '1h': 3600, '3h': 10800, day: Infinity } as const
@@ -23,8 +84,6 @@ export const LENGTHS = { 15: 15, 30: 30, 60: 60 } as const
 export type Length = keyof typeof LENGTHS
 
 export const FPS = 30
-/** Canvas pixels per CSS pixel in the movie page, so that its CSS size is the video's over this (as `movie.mjs` draws) */
-export const PX = 1.5
 
 /** The moment shown, to the minute, as the movie page's URL has it */
 export const clipStart = (t: number): number => floor(t / 60) * 60
@@ -32,27 +91,29 @@ export const clipStart = (t: number): number => floor(t / 60) * 60
 /** Where a clip from `from` ends: `range` later, or the day's end, or the last moment captured, whichever is first */
 export function clipEnd(from: number, range: Range, covered: Map<number, number>): number {
   const last = max(...covered.keys()) + BIN_S
-  return Math.min(from + RANGES[range], dayEnd(etDay(from)), last)
+  return min(from + RANGES[range], dayEnd(etDay(from)), last)
 }
 
 // Always written out, so the movie page shows this view rather than its own default for its size
 const viewParam = llzParam({ default: { lat: 0, lng: 0, zoom: 0 } })
 
 /**
- * The movie-mode page for a clip: its frames from the URL (`clip`, `mlen`, `cfps`, as ctbk names them), drawn at `px`,
- * with the view carried over. `x`, the speed nearest the video's pace, sizes the trails as watching at it would.
+ * The movie-mode page for a clip: its frames from the URL (`clip`, `mlen`, `cfps`, as ctbk names them), its canvases'
+ * pixels per CSS pixel (`px`: the video's width over the page's), and the view. `x`, the speed nearest the video's pace,
+ * sizes the trails as watching at it would.
  */
-export function movieUrl({ from, to, seconds, llz, route, mode }: {
+export function movieUrl({ from, to, seconds, llz, route, mode, px }: {
   from: number
   to: number
   seconds: number
   llz: LLZ
   route: string | null
   mode: Mode
+  px: number
 }): string {
   const params = new URLSearchParams({
     mv: '',
-    px: `${PX}`,
+    px: `${+px.toFixed(6)}`,
     t: encodeEt(from),
     clip: `${encodeEt(from)}-${encodeEt(to)}`,
     mlen: `${seconds}`,

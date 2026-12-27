@@ -34,7 +34,7 @@ function find(hour: Hour, t: number, vehicle: string, hold: number) {
 type Picked = { pinned: boolean } & ({ vehicle: string, train?: never } | { train: PathTrain, vehicle?: never })
 
 /** The moment `t` (epoch seconds) of `hour`: each bus as a dot, trailing where it's been, and any PATH trains */
-export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, llz, onMove, mode, palette, movie, pixelRatio, onFrame }: {
+export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, llz, onMove, mode, palette, movie, pixelRatio, onFrame, keepFocus = false }: {
   /** Null while loading */
   hour: Hour | null
   t: number
@@ -57,6 +57,8 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
   pixelRatio?: number | undefined
   /** After each draw: the moment drawn (null with no hour), for movie mode (`useMovieSeek`), and the map */
   onFrame?: (t: number | null, map: MaplibreMap) => void
+  /** Keep the map focused, so that a drag moves it even on a phone: e.g. while a video is framed on it */
+  keepFocus?: boolean
 }) {
   const container = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLElement>(null)
@@ -71,10 +73,11 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
 
   // Fixed when the map is made
   const withPath = useRef(trains !== undefined)
-  const latest = useRef({ llz, mode, onMove, onFrame })
+  const latest = useRef({ llz, mode, onMove, onFrame, keepFocus })
   // Fixed when the map is made
   const ratio = useRef(pixelRatio)
-  useEffect(() => { latest.current = { llz, mode, onMove, onFrame } })
+  useEffect(() => { latest.current = { llz, mode, onMove, onFrame, keepFocus } })
+  const focus = useRef<ReturnType<typeof focusToZoom> | null>(null)
 
   useEffect(() => {
     const created = createMap({
@@ -95,9 +98,11 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
     const deck = new MapboxOverlay({ interleaved: false, useDevicePixels: ratio.current ?? true, layers: [], pickingRadius: 8, onAfterRender: () => latest.current.onFrame?.(drawn.current, created.map) })
     created.map.addControl(deck)
     overlay.current = deck
-    const stopFocus = movie ? () => {} : focusToZoom(created.map, container.current!.parentElement!, setFocused)
+    focus.current = movie ? null : focusToZoom(created.map, container.current!.parentElement!, setFocused)
+    if (latest.current.keepFocus) focus.current?.hold(true)
     return () => {
-      stopFocus()
+      focus.current?.stop()
+      focus.current = null
       setFocused(false)
       overlay.current = null
       map.current = null
@@ -106,6 +111,7 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
   }, [movie])
 
   useEffect(() => { setMode.current?.(mode) }, [mode])
+  useEffect(() => { focus.current?.hold(keepFocus) }, [keepFocus])
 
   const colors = useMemo(() => palette.speeds.map(rgb), [palette])
   // Each point's trail color, hiding other routes' when one is picked. The same array while nothing here changes, as

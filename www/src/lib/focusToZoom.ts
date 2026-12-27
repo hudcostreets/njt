@@ -73,10 +73,11 @@ const stored = {
  * map never catches a page scroll it was focused for earlier.
  * @param root The map's frame, including anything drawn over the map, like a popup
  * @param onChange Called with whether the map is focused, to show it
- * @returns A function that stops this; call it before removing the map
+ * @returns `stop`, to call before removing the map; `hold`, to keep it focused for a while, e.g. while a video is framed on it
  */
-export function focusToZoom(map: Map, root: HTMLElement, onChange: (focused: boolean) => void): () => void {
+export function focusToZoom(map: Map, root: HTMLElement, onChange: (focused: boolean) => void): { stop: () => void, hold: (on: boolean) => void } {
   let focused = false
+  let held = false
   let scrollY = 0
   let used = stored.get(USED_KEY) === '1'
   const set = (next: boolean) => {
@@ -93,8 +94,8 @@ export function focusToZoom(map: Map, root: HTMLElement, onChange: (focused: boo
     onChange(focused)
   }
   // Touch scrolls don't send `mousedown`; taps do
-  const onPress = (e: MouseEvent) => set(root.contains(e.target as Node))
-  const onScroll = () => { if (focused && !document.fullscreenElement && Math.abs(window.scrollY - scrollY) > RELEASE_PX) set(false) }
+  const onPress = (e: MouseEvent) => { if (!held) set(root.contains(e.target as Node)) }
+  const onScroll = () => { if (focused && !held && !document.fullscreenElement && Math.abs(window.scrollY - scrollY) > RELEASE_PX) set(false) }
   // MapLibre fires this, then shows its hint, unless `.hint-quiet` (on the map's container) hides it
   const hint = hintPolicy()
   let start: { x: number, y: number } | null = null
@@ -113,10 +114,18 @@ export function focusToZoom(map: Map, root: HTMLElement, onChange: (focused: boo
   document.addEventListener('mousedown', onPress, true)
   root.addEventListener('touchstart', onTouch, { capture: true, passive: true })
   window.addEventListener('scroll', onScroll, { passive: true })
-  return () => {
-    map.off('cooperativegestureprevented', onBlocked)
-    document.removeEventListener('mousedown', onPress, true)
-    root.removeEventListener('touchstart', onTouch, true)
-    window.removeEventListener('scroll', onScroll)
+  return {
+    stop: () => {
+      map.off('cooperativegestureprevented', onBlocked)
+      document.removeEventListener('mousedown', onPress, true)
+      root.removeEventListener('touchstart', onTouch, true)
+      window.removeEventListener('scroll', onScroll)
+    },
+    // Let go as it would have after a press: on the next one outside, or a scroll from here
+    hold: (on: boolean) => {
+      held = on
+      if (on) set(true)
+      else scrollY = window.scrollY
+    },
   }
 }

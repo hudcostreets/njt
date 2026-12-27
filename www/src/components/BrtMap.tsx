@@ -152,7 +152,7 @@ export function BrtMap({ data, mode, palette, under, selected, onSelect, llz, on
       const f = hit(e.point, 8)
       if (f) latest.current.onSelect(String(f.properties.line ?? f.properties.id))
     })
-    const stopFocus = focusToZoom(map, container.current!.parentElement!, setFocused)
+    const { stop: stopFocus } = focusToZoom(map, container.current!.parentElement!, setFocused)
     return () => {
       stopFocus()
       setFocused(false)

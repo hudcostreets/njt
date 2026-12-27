@@ -109,3 +109,14 @@ Built at tk dist `0f0c40d` (tk `71a4a93`), every tk package pinned there, with `
 - **Phones** (Pixel 7, dark and light): the dialog fits, and a portrait recording's preview fits.
 - **Safari and Firefox: not checked.** The Playwright WebKit (2311) and Firefox (1532) builds on this machine are older than playwright-core 1.66.1 expects (2413, 1589). WebKit fails on a protocol setting; Firefox loads but never renders the page. `pw-install webkit firefox` would fetch matching builds.
 - **Cost**: the recorder and mediabunny are a separate 66 kB (gzip) chunk, loaded only when the dialog opens.
+
+## Framing (after the first deploy)
+
+A phone's first video showed about twice the area it was framed on, with a key too small to read on a phone: the movie page was the video's size over a fixed 1.5, so 720 × 1280 CSS px against a 380 × 540 map, and its overlays were sized for that page. Now:
+- **The download button frames the video on the map**: a white frame in the video's shape, as large as fits, with the rest dimmed. The map moves and zooms under it, and stays focused meanwhile (`focusToZoom`'s `hold`), so one finger moves it on a phone. The frame shows the movie page's clock, key and credits at their place and size. The timeline still picks the start.
+- **The movie page is the frame's size** (at least 360 CSS px on its short side, so the clock and key don't crowd a small frame), zoomed in by however much larger it is, and `px` is the video's width over the page's. So the video looks as the frame does, at any resolution.
+- **Options**, below the player and remembered in `localStorage`: shape (square, wide, tall; the default is the one nearest the map's), resolution (540, 720 or 1080 on the short side, each with its size), how much of the day, and how long.
+- **The overlays follow the page's width** (a `movie` container query): a phone-sized page looks like the map on a phone; at 600 CSS px and up, the clock and key are the larger ones from before, so `tk-movie-render` runs like the README's are unchanged.
+- **The size estimate** is mediabunny's target bitrate at tk-movie's `'high'` quality, so it is shown as "up to". A phone's hardware encoder hit it exactly (22.9 MB for 1080 × 1920 × 30 s). Desktop Chrome encodes at a fixed quantizer, and the dark map came to about half (1.5 MB against 3.1 MB for 540 × 960 × 15 s).
+
+**Checked**: at Pixel 7 size, a tall 540 × 960 recording's first frame matches the frame's preview in extent and layout. The map's labels and dots are smaller in the video, since the 285 px frame is drawn on a 360 px page. On desktop (1470 px wide), the frame is wide by default, 1168 × 657, on a page that size. Closing restores the live clock, and the map lets go after a scroll.

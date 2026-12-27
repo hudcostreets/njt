@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { decodeEt } from '../src/lib/et'
-import { clipEnd, clipStart, movieUrl, videoName } from '../src/lib/videoPlan'
+import { clipEnd, clipStart, frameView, framing, mb, movieUrl, nearestShape, videoBytes, videoName, videoSize } from '../src/lib/videoPlan'
 
 const at = (s: string) => decodeEt(s)!
 // Captured from 7:00 to 23:55 on Dec 20 (five-minute bins)
@@ -22,13 +22,45 @@ describe('videoPlan', () => {
   })
 
   it('names the movie page’s frames, view and speed in its URL', () => {
-    const url = movieUrl({ from: at('261220T0800'), to: at('261220T0900'), seconds: 30, llz: { lat: 40.73, lng: -74.05, zoom: 13 }, route: '87', mode: 'dark' })
+    const url = movieUrl({ from: at('261220T0800'), to: at('261220T0900'), seconds: 30, llz: { lat: 40.73, lng: -74.05, zoom: 13 }, route: '87', mode: 'dark', px: 1920 / 1072 })
     expect(url.split(/[?&]/)).toEqual([
-      '/replay', 'mv', 'px=1.5', 't=261220T0800', 'clip=261220T0800-261220T0900', 'mlen=30', 'cfps=30', 'll=40.7300-74.0500+13.00', 'T=d', 'x=2', 'r=87',
+      '/replay', 'mv', 'px=1.791045', 't=261220T0800', 'clip=261220T0800-261220T0900', 'mlen=30', 'cfps=30', 'll=40.7300-74.0500+13.00', 'T=d', 'x=2', 'r=87',
     ])
     // 3 hours in 15 s is 12 minutes a second: the nearest speed is 10
-    expect(movieUrl({ from: at('261220T0800'), to: at('261220T1100'), seconds: 15, llz: { lat: 40.7, lng: -74, zoom: 11 }, route: null, mode: 'light' }).split(/[?&]/).slice(-2))
+    expect(movieUrl({ from: at('261220T0800'), to: at('261220T1100'), seconds: 15, llz: { lat: 40.7, lng: -74, zoom: 11 }, route: null, mode: 'light', px: 2 }).split(/[?&]/).slice(-2))
       .toEqual(['T=l', 'x=10'])
+  })
+
+  it('sizes a video by its shape and short side', () => {
+    expect([videoSize('tall', 720), videoSize('wide', 1080), videoSize('square', 540)])
+      .toEqual([{ width: 720, height: 1280 }, { width: 1920, height: 1080 }, { width: 540, height: 540 }])
+  })
+
+  it('defaults to the shape nearest the map’s', () => {
+    // A phone's map, a desktop's, a squarish window's
+    expect([{ width: 382, height: 512 }, { width: 1100, height: 700 }, { width: 800, height: 760 }].map(nearestShape)).toEqual(['tall', 'wide', 'square'])
+  })
+
+  it('frames the shape on the map, and draws it on a page the frame’s size, or at least 360 px', () => {
+    // A phone's map: the tall frame is 270 × 480, drawn on a 360 × 640 page, a third farther in
+    expect(framing({ width: 382, height: 512 }, 'tall')).toEqual({
+      frame: { width: 270, height: 480, left: 56, top: 16 }, page: { width: 360, height: 640 }, scale: 0.75,
+    })
+    // A desktop's: the page is the frame's size, to the whole pixel, in the shape exactly
+    const { frame, page, scale } = framing({ width: 1100, height: 700 }, 'wide')
+    expect([frame.width, frame.height, frame.left, page, +scale.toFixed(4)]).toEqual([1068, 600.75, 16, { width: 1072, height: 603 }, 0.9963])
+    expect(framing({ width: 382, height: 512 }, 'square').page).toEqual({ width: 360, height: 360 })
+  })
+
+  it('zooms the page in as much as it’s larger than the frame', () => {
+    expect(frameView({ lat: 40.73, lng: -74.05, zoom: 12 }, 0.5)).toEqual({ lat: 40.73, lng: -74.05, zoom: 13 })
+  })
+
+  it('estimates the file’s size as the encoder’s target bitrate', () => {
+    // 22.9 MB is what a phone recorded at 1080 × 1920 for 30 s
+    expect([videoSize('tall', 1080), videoSize('tall', 720), videoSize('tall', 540)].map(d => mb(videoBytes(d, 30))))
+      .toEqual(['23\u00a0MB', '11\u00a0MB', '6.1\u00a0MB'])
+    expect(+(videoBytes(videoSize('tall', 1080), 30) / 1e6).toFixed(1)).toBe(22.9)
   })
 
   it('names the file by its start and length', () => {
