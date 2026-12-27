@@ -31,7 +31,8 @@ export const useCoverage = () => useQuery({ queryKey: ['tracks'], queryFn: async
 export const useLive = (on: boolean) => useQuery({
   queryKey: ['live'],
   queryFn: async (): Promise<Hour> => {
-    const res = await fetch('/api/live')
+    // Never from the browser's cache: the edge's (5 s) is enough
+    const res = await fetch('/api/live', { cache: 'no-store' })
     if (!res.ok) throw new Error(`/api/live: HTTP ${res.status}`)
     return withSpeeds(decodeTracks(new Uint8Array(await res.arrayBuffer())))
   },

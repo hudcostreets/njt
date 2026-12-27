@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 // `og.ts` draws the cards; these tests only need its titles
 vi.mock('workers-og', () => ({ ImageResponse: Response }))
-const { filesStore, liveTracks, mapView, ogMeta, scheduleResponse, serveAsset, siteData } = await import('../worker/index')
+const { filesStore, fromCache, liveTracks, mapView, ogMeta, scheduleResponse, serveAsset, siteData } = await import('../worker/index')
 const { transit_realtime: rt } = (await import('gtfs-realtime-bindings')).default
 const { decodeTracks } = await import('../../workers/lib/tracks')
 
@@ -227,5 +227,18 @@ describe('/api/live', () => {
       ],
     })
     expect(read).toEqual([key(t0 + 168)])
+  })
+})
+
+describe('edge cache hits', () => {
+  it('keep the cache-control they were made with, not the zone\'s four hours', async () => {
+    const hit = new Response('{}', { headers: { 'cache-control': 'public, max-age=14400', 'x-cache-control': 'public, max-age=5', 'cf-cache-status': 'HIT', 'content-type': 'application/json' } })
+    const out = fromCache(hit)
+    expect([...out.headers].sort()).toEqual([
+      ['cache-control', 'public, max-age=5'],
+      ['content-type', 'application/json'],
+      ['x-edge-cache', 'hit'],
+    ])
+    expect(await out.text()).toBe('{}')
   })
 })

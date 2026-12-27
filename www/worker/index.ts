@@ -227,10 +227,10 @@ export async function liveTracks(bucket: Snapshots, now = Date.now()): Promise<U
   return encodeTracks(builder.tracks(), from)
 }
 
-async function gzipped(data: Uint8Array, headers: Record<string, string>): Promise<Response> {
-  const body = await new Response(new Response(data).body!.pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
-  return new Response(body, { headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', ...headers }, encodeBody: 'manual' })
-}
+/** The runtime gzips it on the way out. Gzipped here instead (`encodeBody: 'manual'`), the edge cache would store a
+ *  copy gzipped twice. */
+const gzipped = (data: Uint8Array, headers: Record<string, string>): Response =>
+  new Response(data, { headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', ...headers } })
 
 /** Enough of `env.ASSETS` for `serveAsset` and `siteData` */
 export interface Assets {
@@ -332,11 +332,35 @@ export async function scheduleResponse(bucket: Bucket, path: string): Promise<Re
   })
 }
 
+/** Where a cached response keeps the `cache-control` it was made with */
+const KEPT = 'x-cache-control'
+
+/**
+ * A response from the edge cache, as it was made. On a cache hit, the zone's Browser Cache TTL (4 hours) replaces any
+ * shorter `max-age`, so browsers would keep `/api/live`, `/api/health` and the rest that long. A new response, without
+ * the hit's `cf-cache-status`, carries the original instead.
+ */
+export function fromCache(hit: Response): Response {
+  const headers = new Headers(hit.headers)
+  const kept = headers.get(KEPT)
+  if (kept !== null) headers.set('cache-control', kept)
+  headers.delete(KEPT)
+  headers.delete('cf-cache-status')
+  headers.set('x-edge-cache', 'hit')
+  // A hit's body is as stored: already gzipped, if it says so
+  return new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers, encodeBody: headers.has('content-encoding') ? 'manual' : 'automatic' })
+}
+
 async function cached(request: Request, ctx: ExecutionContext, make: () => Promise<Response>): Promise<Response> {
   const hit = await caches.default.match(request)
-  if (hit) return hit
+  if (hit) return fromCache(hit)
   const response = await make()
-  if (response.ok) ctx.waitUntil(caches.default.put(request, response.clone()))
+  if (response.ok) {
+    response.headers.set(KEPT, response.headers.get('cache-control') ?? '')
+    const copy = response.clone()
+    response.headers.delete(KEPT)
+    ctx.waitUntil(caches.default.put(request, copy))
+  }
   return response
 }
 
