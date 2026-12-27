@@ -283,6 +283,8 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   .map-error { position: absolute; inset: auto 0.75rem 2.5rem; margin: 0; padding: 0.5rem 0.75rem; background: var(--bg-surface); border-radius: 6px; }
 }
 .maplibregl-ctrl-attrib { font-size: 11px; }
+// MapLibre's "Tap the map to…" hint, when `focusToZoom` holds it back
+.hint-quiet .maplibregl-cooperative-gesture-screen { opacity: 0 !important; transition: opacity .3s !important; }
 .maplibregl-ctrl-attrib, .maplibregl-ctrl-attrib a { color: #333; }
 .map-key {
   margin-top: 0.75rem;
@@ -604,7 +606,9 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
 }
 @media (max-width: 640px) {
   .pick { flex: 1; }
-  .map-controls > .speed { grid-column: span 2; }
+  // Day and route side by side, the speed under them
+  #replay .map-controls > .pick { grid-column: auto; }
+  #replay .map-controls > .speed { grid-column: span 2; }
   .timeline .hours span:nth-child(even) { display: none; }
 }
 
