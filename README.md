@@ -13,7 +13,7 @@ pnpm dev          # http://localhost:8466
 pnpm dev:worker   # the API (port 8467), reading the live bucket; the live map, /replay, /files and /health need it. Serves the last `pnpm build`
 ```
 
-`pnpm test`, `pnpm lint` and `pnpm typecheck:worker` check it; `pnpm deploy:worker` builds and deploys it. `pnpm data` copies the cleaned files (`src/lib/dataFiles.ts`) into `dist/data/` and lists them in `dist/data/index.json`, which `/files` reads for its `data/` folder.
+`pnpm test`, `pnpm lint` and `pnpm typecheck:worker` check it; `pnpm deploy:worker` builds and deploys it. `pnpm data` copies the cleaned files (`src/lib/dataFiles.ts`) into `dist/data/` and lists them in `dist/data/index.json`, which `/files` reads for its `data/` folder. It also writes the [data page]'s list (`src/lib/catalog.ts`) to `dist/catalog.json`, in [`tk-catalog`]'s format.
 
 A build file that's missing, as when a page from a new deploy asks an edge still serving the old one, is a 404 that nothing caches, not the app's `index.html`; and a page whose lazy chunk fails to load reloads once (at most once a minute).
 
@@ -31,6 +31,7 @@ Any site or script can read these from `https://njt.hccs.dev`:
 | [`/data/corridors.geojson`](https://njt.hccs.dev/data/corridors.geojson) | scheduled buses an hour on each Hudson County street, by direction and time of day ([about](#bus-frequency-map)) |
 | [`/data/stops.geojson`](https://njt.hccs.dev/data/stops.geojson), [`/data/routes.json`](https://njt.hccs.dev/data/routes.json) | riders by stop, and by route and month ([about](ridership/README.md)) |
 | [`/data/stops.csv`](https://njt.hccs.dev/data/stops.csv), [`/data/routes.csv`](https://njt.hccs.dev/data/routes.csv) | the same as flat tables: a row per stop and route, and per route and month |
+| [`/catalog.json`](https://njt.hccs.dev/catalog.json) | the [data page]'s list, for other sites' Data pages ([format][`tk-catalog`]): each dataset links to its row, `https://njt.hccs.dev/data#{id}` |
 | [`/api/health`](https://njt.hccs.dev/api/health) | the archive's health; `schedules` lists every schedule version saved, with its `key` |
 | [`/api/files/get?path=…`](https://njt.hccs.dev/api/files/get?path=history/2026-12-19.json) | any file in [Files](https://njt.hccs.dev/files), such as a schedule's `key` |
 | [`/api/tracks`](https://njt.hccs.dev/api/tracks), `/api/tracks/{date}/{hour}` | every bus's movement, by UTC hour ([format](workers/lib/tracks.ts)) |
@@ -160,6 +161,7 @@ The code is [MIT](LICENSE). That doesn't cover the data, which comes from NJ TRA
 [siferry-gtfs]: https://www.transit.land/feeds/f-dr5r7-nycdotsiferry
 [nycf-dev]: https://www.ferry.nyc/developer-tools/
 [data page]: https://njt.hccs.dev/data
+[`tk-catalog`]: https://github.com/hudcostreets/tk/tree/main/js/packages/tk-catalog
 [terms]: https://developer.njtransit.com/terms/
 [reg]: https://developer.njtransit.com/registration/
 [busdata-pdf]: https://developer.njtransit.com/registration/files/NJTRANSIT_BUSDATA_V1.pdf

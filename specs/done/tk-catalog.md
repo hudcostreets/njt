@@ -70,3 +70,15 @@ path hasn't published a catalog yet, so for now this page has no peers. Its PATH
 - This spec moved to `specs/done/`, with anything that came up noted, and the tk session told: path's spec is next.
 
 [readme]: https://github.com/hudcostreets/tk/tree/main/js/packages/tk-catalog
+
+## Done (2026-12-27)
+
+As specced, with these differences:
+
+- **Arriving at a row (step 8):** the browser looks for `#rail-stations` before the lazy page has rendered, so it neither scrolled nor matched `:target`. A one-off `scrollIntoView` on mount scrolled, but left the row un-highlighted, since `:target` was never set. `DataPage`'s `useLinkedRow` instead drops the hash and navigates to it again (`location.replace`) once the row exists: the browser then scrolls to it and highlights it. `tr[id] { scroll-margin-top: 33vh }` lands it a third of the way down. The scroll spy's `?p=` stays beside the hash (`/data?p=u#rail-stations`).
+- **A gap in tk-catalog's styles:** in cards, `.tk-cat-where { display: flex }` loses to `.tk-cat-table td { display: block }` (an element and a class outrank one class), so the holder's links dropped to a second line and each card grew 22 px. `App.scss` overrides it with `.tk-cat-table td.tk-cat-where` inside the same container query, to drop once tk's rule outranks it. Reported to the tk session.
+- **`HERE`** (the Where column's `This site`, linking to `/files`) is exported from `catalog.ts` beside `CATALOG`, rather than inlined in the page.
+- **README:** `/catalog.json` is in "Using the data elsewhere", and `pnpm data`'s paragraph mentions it.
+
+Checked: `/data` at 1316 px and as a Pixel 7, beside production: the same sections, rows, column widths, row heights and card heights, and the "not extracted yet" rows dimmed. `/data#rail-stations` scrolls to the row and highlights it. The local Worker serves `/catalog.json` with `Access-Control-Allow-Origin: *`, and the file parses with its links resolved against `https://njt.hccs.dev`. After the next deploy, the same check against production.
+

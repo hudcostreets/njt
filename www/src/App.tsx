@@ -7,6 +7,7 @@ import { SectionSpy } from './components/SectionSpy'
 import { SiteActions, SiteFooter, SiteHeader } from './components/SiteNav'
 import { SDTooltipRenderer } from './components/Tooltip'
 import { pageOf } from './lib/pages'
+import 'tk-catalog/style.css'
 import './App.scss'
 
 const page = pageOf(location.pathname)

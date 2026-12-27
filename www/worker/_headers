@@ -9,3 +9,6 @@
 # Copies of the map's data at fixed addresses, for other sites
 /data/*
   Access-Control-Allow-Origin: *
+# This site's list of its data (`tk-catalog`), for other sites' Data pages
+/catalog.json
+  Access-Control-Allow-Origin: *
