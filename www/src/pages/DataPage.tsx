@@ -2,15 +2,17 @@ import { useQueries } from '@tanstack/react-query'
 import { CatalogTable, fetchCatalog, mergeCatalogs, type Mode, type Peer, PeerFailed, useLinkedRow } from 'tk-catalog'
 import { CATALOG, HERE } from '../lib/catalog'
 
-/** Other sites whose catalogs this page lists beside its own (pa.hccs.dev's, once it publishes one) */
-const PEERS: Peer[] = []
+/** Other sites whose catalogs this page lists beside its own: pa.hccs.dev's PATH data */
+const PEERS: Peer[] = [{ catalog: 'https://pa.hccs.dev/catalog.json', data: 'https://pa.hccs.dev/data' }]
+/** The peers' modes to show: pa.hccs.dev also lists its bridges, tunnels and airports, which aren't transit riders */
+const PEER_MODES: Mode[] = ['path']
 
 /** `sections.ts`'s ids, where they aren't the mode's own, so their `?p=` codes keep working */
 const SECTION: Partial<Record<Mode, string>> = { 'commuter-rail': 'rail' }
 
 export default function DataPage() {
   const peers = useQueries({ queries: PEERS.map(p => ({ queryKey: ['catalog', p.catalog], queryFn: () => fetchCatalog(p.catalog) })) })
-  const groups = mergeCatalogs(CATALOG, peers.flatMap(q => q.data ?? []), { here: HERE })
+  const groups = mergeCatalogs(CATALOG, peers.flatMap(q => q.data ?? []), { here: HERE, peerModes: PEER_MODES })
   useLinkedRow()
   return <>
     <div className="prose catalog-intro">

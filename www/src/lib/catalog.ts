@@ -9,8 +9,6 @@ const DRIVE_URL = 'https://drive.google.com/drive/folders/1IkeX8EOavWC1uUa1eHIIb
 /** Where a dataset lives, when it isn't this site */
 const HOLDERS: Record<string, Holder> = {
   explorer: { name: 'NJ Ridership Explorer', url: 'https://njridership.jimmybot.com/' },
-  // Until pa.hccs.dev publishes its own catalog, and its rows come from there
-  path: { name: 'PATH ridership', url: 'https://pa.hccs.dev/' },
   drive: { name: 'HCCS Drive', url: DRIVE_URL },
 }
 
@@ -178,33 +176,6 @@ const DATASETS: Dataset[] = [
     source: 'Public-records requests (OPRA), as received',
     holder: 'drive',
     links: [DRIVE],
-  },
-  {
-    id: 'path-monthly',
-    mode: 'path',
-    what: 'Riders entering each station, each month: the total, and the average weekday, Saturday, Sunday and holiday',
-    covers: 'January 2012 to the latest report, all 13 stations',
-    source: 'The Port Authority’s monthly ridership reports',
-    holder: 'path',
-    links: [{ label: 'Charts', href: 'https://pa.hccs.dev/' }, { label: 'Google Sheet', href: 'https://docs.google.com/spreadsheets/d/1HMrVNcRzYryUtI5mnPc5K5hrt2UT1w78MwzexXinqys/edit' }, { label: 'Parquet', href: 'https://github.com/hudcostreets/path#data' }],
-  },
-  {
-    id: 'path-hourly',
-    mode: 'path',
-    what: 'Entries and exits at each station, by hour: the average weekday, Saturday, Sunday and holiday',
-    covers: '2017 to the latest report',
-    source: 'The Port Authority’s hourly ridership reports',
-    holder: 'path',
-    links: [{ label: 'Charts', href: 'https://pa.hccs.dev/' }, { label: 'Parquet', href: 'https://github.com/hudcostreets/path#data' }],
-  },
-  {
-    id: 'path-reports',
-    mode: 'path',
-    what: 'The Port Authority’s reports and federal transit database (NTD) files, as published',
-    covers: 'Monthly reports 2012–2026; NTD files back to 1997',
-    source: 'The Port Authority; the Federal Transit Administration',
-    holder: 'explorer',
-    links: [{ label: 'Files', href: 'https://github.com/jimmybot/njtransit-ridership/tree/trunk/data/raw/path-2026-12-14' }],
   },
 ]
 
