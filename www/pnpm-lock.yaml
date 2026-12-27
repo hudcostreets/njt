@@ -67,6 +67,9 @@ importers:
       tk-catalog:
         specifier: github:hudcostreets/tk#77924152a428a713bfb8d811630938d6c5316c7b&path:/js/packages/tk-catalog
         version: https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b#path:/js/packages/tk-catalog(react@19.3.1)
+      tk-toggle:
+        specifier: github:hudcostreets/tk#77924152a428a713bfb8d811630938d6c5316c7b&path:/js/packages/tk-toggle
+        version: https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b#path:/js/packages/tk-toggle(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       tk-tooltip:
         specifier: github:hudcostreets/tk#77924152a428a713bfb8d811630938d6c5316c7b&path:/js/packages/tk-tooltip
         version: https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b#path:/js/packages/tk-tooltip(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -3365,6 +3368,13 @@ packages:
     version: 0.0.0
     peerDependencies:
       react: ^18.2.0 || ^19.0.0
+
+  tk-toggle@https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b#path:/js/packages/tk-toggle:
+    resolution: {path: /js/packages/tk-toggle, tarball: https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b}
+    version: 0.0.0
+    peerDependencies:
+      react: ^18.2.0 || ^19.0.0
+      react-dom: ^18.2.0 || ^19.0.0
 
   tk-tooltip@https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b#path:/js/packages/tk-tooltip:
     resolution: {path: /js/packages/tk-tooltip, tarball: https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b}
@@ -7244,6 +7254,11 @@ snapshots:
   tk-catalog@https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b#path:/js/packages/tk-catalog(react@19.3.1):
     dependencies:
       react: 19.3.1
+
+  tk-toggle@https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b#path:/js/packages/tk-toggle(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
 
   tk-tooltip@https://codeload.github.com/hudcostreets/tk/tar.gz/77924152a428a713bfb8d811630938d6c5316c7b#path:/js/packages/tk-tooltip(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:

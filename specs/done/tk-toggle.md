@@ -131,3 +131,14 @@ In a scratch worktree of `e590132`, with `tk-tooltip.md`'s and this spec's chang
 
 [tk-toggle]: https://github.com/hudcostreets/tk/tree/main/js/packages/tk-toggle
 [initial]: https://github.com/hudcostreets/tk/blob/main/specs/initial.md
+
+## Done (2026-12-27)
+
+As specced, on `main` after `tk-tooltip` (`8de00e8`):
+
+- `tmp/tk-toggle.patch` applied except its `MapPage.tsx` and `ReplayPage.tsx` hunks, whose import context had moved with the live map (`LiveBuses`, `SpeedKey`); those two were edited by hand to the same result. Still 8 uses in 4 files.
+- **Wrapping** is `--tk-tg-white-space: normal` on `.tk-tg`, and `--tk-tg-white-space: nowrap` on an option with a note (`:has(small)`), in place of the patch's two `white-space` rules.
+- **Not pixel-identical any more, by 1 px per divider:** tk-toggle at `7792415` draws dividers as `box-shadow`s, which take no width, where `.segmented` had a 1 px `border-left`. So each option after the first is exactly 1 px narrower (all heights equal), and the centered rows shift by a few pixels. "Equal widths" are now equal: the old "Only those stopping" was 1 px wider than "All buses". Kept as is.
+
+Checked: `tsc -b`, `vite build`, `eslint .` and 36 tests in `www/`. Playwright (system Chrome) screenshots of every `.map-controls` row on `/`, `/routes`, `/replay` and `/brt`, against njt.hccs.dev's, at 1280 and 390 px, dark and light: the same sizes, labels, notes and wrapping, differing only by the dividers above (measured on `/`). Keyboard on `/`: Tab reached each of the four rows once and then left for the map, the arrow keys moved and picked (the URL followed, `t=md`), and each group's radios share one `name`. Not checked: the disabled "By riders" tip (this data has rider counts, so the option isn't disabled), a screen reader, touch devices. Screenshots and the script are in `tmp/tk-toggle-shots/`.
+

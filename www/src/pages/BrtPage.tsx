@@ -3,7 +3,7 @@ import { codeParam, llzParam, stringParam, useUrlState } from 'use-prms'
 import { useActions } from 'use-kbd'
 import { jumpToSection } from 'use-prms/sections'
 import { BrtMap, type Under } from '../components/BrtMap'
-import { Segmented } from '../components/Segmented'
+import { Toggle } from '../components/Toggle'
 import {
   lineColor, lines, miles, thousands, typicalRange, type Brt, type BrtMeta, type Line, type LineProps,
 } from '../lib/brt'
@@ -199,8 +199,8 @@ function Loaded({ brt, data }: { brt: Brt, data: Parameters<typeof BrtMap>[0]['d
         {all.length} candidate bus rapid transit lines for Hudson County, drawn over today&rsquo;s NJ TRANSIT service and Jersey City&rsquo;s riders. Each follows an existing route&rsquo;s streets. Click a line or its card to pick it out.
       </p>
       <div className="map-controls">
-        <Segmented
-          name="under" legend="Underneath" value={under} onChange={setUnder}
+        <Toggle
+          legend="Underneath" value={under} onChange={setUnder}
           options={[{ value: 'buses', label: 'Buses today' }, { value: 'riders', label: 'Riders' }, { value: 'both', label: 'Both' }, { value: 'none', label: 'Neither' }]}
         />
       </div>

@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { codeParam, llzParam, stringParam, useUrlState } from 'use-prms'
 import { useActions } from 'use-kbd'
 import { RouteMap, type Layout, type Width } from '../components/RouteMap'
-import { Segmented } from '../components/Segmented'
+import { Toggle } from '../components/Toggle'
 import { countyView } from '../lib/countyView'
 import type { Corridors } from '../lib/corridors'
 import { useCorridors, useCounty } from '../lib/data'
@@ -91,17 +91,17 @@ function Loaded({ corridors, county }: { corridors: Corridors, county: NonNullab
             from the schedule for {meta.service_day_label}</>}
       </p>
       <div className="map-controls">
-        <Segmented
-          name="layout" legend="Where routes share a street" value={layout} onChange={setLayout}
+        <Toggle
+          legend="Where routes share a street" value={layout} onChange={setLayout}
           options={[{ value: 'side', label: 'Side by side' }, { value: 'overlap', label: 'Overlapping' }]}
         />
-        <Segmented
-          name="width" legend="Line width" value={width} onChange={setWidth}
+        <Toggle
+          legend="Line width" value={width} onChange={setWidth}
           options={[
             { value: 'same', label: 'Same for every route' },
             data.hasRiders
-              ? { value: 'riders', label: 'By riders', note: 'Jersey City' }
-              : { value: 'riders', label: 'By riders', note: 'no counts', disabled: true, title: 'Needs riders on board street by street (`corridors.py riders`)' },
+              ? { value: 'riders', label: <>By riders<small>Jersey City</small></> }
+              : { value: 'riders', label: <>By riders<small>no counts</small></>, disabled: true, tip: 'Needs riders on board street by street (`corridors.py riders`)' },
           ]}
         />
       </div>

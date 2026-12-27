@@ -4,7 +4,7 @@ import { useActions } from 'use-kbd'
 import { jumpToSection } from 'use-prms/sections'
 import { BusMap, type Show } from '../components/BusMap'
 import { LiveBuses } from '../components/LiveBuses'
-import { Segmented } from '../components/Segmented'
+import { Toggle } from '../components/Toggle'
 import { countyView } from '../lib/countyView'
 import {
   BUCKETS, bucketIndex, busiestStreets, extent, hours, measure, MIXES, minutes, periodPhrase, PERIODS, RARE_LABEL,
@@ -125,22 +125,22 @@ function Loaded({ data, county }: { data: Corridors, county: NonNullable<ReturnT
           : <>Hudson County, all NJ TRANSIT routes on a street combined: {when} ({hours(meta.periods[period])})</>}
       </p>
       <div className="map-controls">
-        <Segmented
-          name="show" legend="Show" value={show} onChange={setShow}
+        <Toggle
+          legend="Show" value={show} onChange={setShow}
           options={[{ value: 'buses', label: 'Buses' }, { value: 'riders', label: 'Riders' }, { value: 'both', label: 'Both' }]}
         />
         {/* The rider counts are whole-day totals, so none of these would change them */}
         {show !== 'riders' && <>
-          <Segmented
-            name="period" legend="Time of day" value={period} onChange={setPeriod}
-            options={PERIODS.map(id => ({ value: id, label: meta.periods[id].label, note: hours(meta.periods[id]) }))}
+          <Toggle
+            legend="Time of day" value={period} onChange={setPeriod}
+            options={PERIODS.map(id => ({ value: id, label: <>{meta.periods[id].label}<small>{hours(meta.periods[id])}</small></> }))}
           />
-          <Segmented
-            name="count" legend="Count" value={stopping ? 'stop' : 'all'} onChange={v => setStopping(v === 'stop')}
+          <Toggle
+            legend="Count" value={stopping ? 'stop' : 'all'} onChange={v => setStopping(v === 'stop')}
             options={[{ value: 'all', label: 'All buses' }, { value: 'stop', label: 'Only those stopping' }]}
           />
-          <Segmented
-            name="color" legend="Color by" value={colorBy} onChange={setColorBy}
+          <Toggle
+            legend="Color by" value={colorBy} onChange={setColorBy}
             options={[{ value: 'headway', label: 'Headway' }, { value: 'mix', label: 'Mix of routes' }]}
           />
         </>}

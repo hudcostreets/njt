@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { codeParam, llzParam, stringParam, useUrlState } from 'use-prms'
 import { useActions } from 'use-kbd'
 import { ReplayMap, SpeedKey } from '../components/ReplayMap'
-import { Segmented } from '../components/Segmented'
+import { Toggle } from '../components/Toggle'
 import { Timeline } from '../components/Timeline'
 import { countyView } from '../lib/countyView'
 import { hourQuery, useCoverage } from '../lib/data'
@@ -141,8 +141,8 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
             {routes?.map(r => <option key={r} value={r}>{r}</option>)}
           </select>
         </label>
-        <Segmented
-          name="rate" legend="Each second shows" value={rate} onChange={setRate}
+        <Toggle
+          legend="Each second shows" value={rate} onChange={setRate}
           options={[{ value: 'slow', label: '1\u00a0min' }, { value: 'medium', label: '3\u00a0min' }, { value: 'fast', label: '10\u00a0min' }]}
         />
       </div>

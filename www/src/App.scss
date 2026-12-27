@@ -234,34 +234,37 @@ button.more, button.close {
 }
 button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
 
-// Options in a row
-.segmented {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-  legend { padding: 0 0 0.2rem; font-size: 0.8rem; color: var(--text-muted); }
-  > div { display: flex; border: 1px solid var(--toggle-border); border-radius: 6px; overflow: hidden; background: var(--toggle-bg); min-height: 3.1rem; }
-  label {
-    position: relative;
-    flex: 1;
-    display: flex;
+// Options in a row (`tk-toggle`): the legend above, the options sharing the row's width
+.tk-tg {
+  --tk-tg-direction: column;
+  --tk-tg-align: stretch;
+  --tk-tg-gap: 0.2rem;
+  --tk-tg-legend-font-size: 0.8rem;
+  --tk-tg-legend-fg: var(--text-muted);
+  --tk-tg-font-size: 1em;
+  --tk-tg-padding: 0.35rem 0.75rem;
+  --tk-tg-radius: 6px;
+  --tk-tg-bg: var(--toggle-bg);
+  --tk-tg-fg: var(--toggle-text);
+  --tk-tg-border: var(--toggle-border);
+  --tk-tg-hover-bg: var(--toggle-hover);
+  --tk-tg-on-bg: var(--toggle-active-bg);
+  --tk-tg-on-fg: var(--toggle-active-text);
+  --tk-tg-focus: var(--text);
+  --tk-tg-disabled-opacity: 0.5;
+  // Labels wrap in narrow cells ("Only those stopping" on a phone); tk's default is `nowrap`, and the row clips
+  --tk-tg-white-space: normal;
+  .tk-tg-options { min-height: 3.1rem; }
+  .tk-tg-option {
+    flex: 1 1 0;
     flex-direction: column;
-    justify-content: center;
+    gap: 0;
     text-align: center;
-    padding: 0.35rem 0.75rem;
-    line-height: 1.2;
-    cursor: pointer;
-    color: var(--toggle-text);
-    & + label { border-left: 1px solid var(--toggle-border); }
     small { font-size: 0.72rem; }
-    &:has(small) { white-space: nowrap; }
-    &:hover { background: var(--toggle-hover); }
-    &:has(:checked) { background: var(--toggle-active-bg); color: var(--toggle-active-text); small { color: inherit; } }
-    &:has(:focus-visible) { outline: 2px solid var(--text); outline-offset: -3px; }
-    &.disabled { opacity: .5; cursor: not-allowed; &:hover { background: none; } input { cursor: not-allowed; } }
+    // A label with a note (its hours) keeps each line whole
+    &:has(small) { --tk-tg-white-space: nowrap; }
+    &:has(:checked) small { color: inherit; }
   }
-  input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 }
 
 // `/` and `/replay`
@@ -463,7 +466,7 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   main h1 { font-size: 1.4rem; }
   // Two wide rows, then two halves, to leave the map more of the first screen
   .map-controls { display: grid; grid-template-columns: 1fr 1fr; > :nth-child(-n + 2) { grid-column: span 2; } }
-  .segmented label { padding: 0.45rem 0.25rem; }
+  .tk-tg { --tk-tg-padding: 0.45rem 0.25rem; }
   .bus-map { height: 64vh; }
   // Docked at the map's bottom edge rather than beside the finger
   .segment-card { inset: auto 0 0 !important; width: auto; max-width: none; border-radius: 12px 12px 0 0; border-width: 1px 0 0; &.pinned { max-height: 60%; } }
