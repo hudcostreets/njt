@@ -15,8 +15,8 @@ importers:
         specifier: ^0.18.10
         version: 0.18.10
       tk-cfw:
-        specifier: github:hudcostreets/tk#8f94c4e12cdef68243b7a35b301e072259dfcfd0&path:/js/packages/tk-cfw
-        version: https://codeload.github.com/hudcostreets/tk/tar.gz/8f94c4e12cdef68243b7a35b301e072259dfcfd0#path:/js/packages/tk-cfw
+        specifier: github:hudcostreets/tk#274915cdd86124816d30d0292027fd6e3a523b74&path:/js/packages/tk-cfw
+        version: https://codeload.github.com/hudcostreets/tk/tar.gz/274915cdd86124816d30d0292027fd6e3a523b74#path:/js/packages/tk-cfw
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^4.20241218.0
@@ -944,8 +944,8 @@ packages:
     resolution: {integrity: sha512-u8KszXvGfU68hVcZpRHKG28T0krMuv2G5nDhiHaMLen/gIuFEgIJhaJuO69qjnXg5paSrbPMFfx3brNuN8eVSg==}
     engines: {node: '>=14.0.0'}
 
-  tk-cfw@https://codeload.github.com/hudcostreets/tk/tar.gz/8f94c4e12cdef68243b7a35b301e072259dfcfd0#path:/js/packages/tk-cfw:
-    resolution: {path: /js/packages/tk-cfw, tarball: https://codeload.github.com/hudcostreets/tk/tar.gz/8f94c4e12cdef68243b7a35b301e072259dfcfd0}
+  tk-cfw@https://codeload.github.com/hudcostreets/tk/tar.gz/274915cdd86124816d30d0292027fd6e3a523b74#path:/js/packages/tk-cfw:
+    resolution: {path: /js/packages/tk-cfw, tarball: https://codeload.github.com/hudcostreets/tk/tar.gz/274915cdd86124816d30d0292027fd6e3a523b74}
     version: 0.0.0
 
   tr46@0.0.3:
@@ -1850,7 +1850,7 @@ snapshots:
 
   tinyspy@4.0.6: {}
 
-  tk-cfw@https://codeload.github.com/hudcostreets/tk/tar.gz/8f94c4e12cdef68243b7a35b301e072259dfcfd0#path:/js/packages/tk-cfw: {}
+  tk-cfw@https://codeload.github.com/hudcostreets/tk/tar.gz/274915cdd86124816d30d0292027fd6e3a523b74#path:/js/packages/tk-cfw: {}
 
   tr46@0.0.3: {}
 
