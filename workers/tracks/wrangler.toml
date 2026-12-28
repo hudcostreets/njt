@@ -6,9 +6,9 @@ workers_dev = false
 [observability]
 enabled = true
 
-# A few minutes past the hour, once the last hour's positions are all in
+# Every five minutes: the hour so far, and each hour once its positions are all in
 [triggers]
-crons = ["3 * * * *"]
+crons = ["*/5 * * * *"]
 
 # Decoding a weekday rush hour takes several seconds; the default limit is 30
 [limits]

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { readVehicles, type Fix } from '../lib/gtfsrt';
 import { parseTracksKey, tracksKey, walFrom } from '../lib/keys';
 import { cleanRuns, decodeTracks, encodeTracks, simplify, TrackBuilder, type Point, type Track } from '../lib/tracks';
-import { unbuilt } from '../tracks/index';
+import { current, unbuilt, wholeBins } from '../tracks/index';
 
 const utf8 = (s: string): number[] => [...new TextEncoder().encode(s)];
 const bytes = (num: number, payload: number[]): number[] => [(num << 3) | 2, payload.length, ...payload];
@@ -116,4 +116,16 @@ test('keys', () => {
 test('unbuilt: finished hours without a file', () => {
 	const at = (s: string) => Date.parse(`2026-12-20T${s}Z`);
 	expect(unbuilt(new Set([at('02:00:00')]), at('01:40:00'), at('05:01:00'))).toEqual([at('01:00:00'), at('03:00:00')]);
+});
+
+test('current: the hour going on, once five minutes of it have passed', () => {
+	const at = (s: string) => Date.parse(`2026-12-20T${s}Z`);
+	expect([at('05:00:00'), at('05:04:59'), at('05:05:00'), at('05:59:59')].map(current)).toEqual([null, null, at('05:00:00'), at('05:00:00')]);
+});
+
+test('wholeBins: an hour so far counts only the five minutes that are over', () => {
+	const at = (s: string) => Date.parse(`2026-12-20T${s}Z`);
+	const counts = [10, 11, 12, null, null, null, null, null, null, null, null, null];
+	expect(wholeBins(counts, at('05:00:00'), at('05:10:02'))).toEqual([10, 11, null, null, null, null, null, null, null, null, null, null]);
+	expect(wholeBins(counts, at('05:00:00'), at('05:15:00'))).toEqual(counts);
 });
