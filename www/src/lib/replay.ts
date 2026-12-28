@@ -1,5 +1,6 @@
 /** Playing back an hour of bus movement (`../../../workers/lib/tracks.ts`): where each bus is, and how fast it's going */
 import { meters, type DecodedTracks } from '../../../workers/lib/tracks'
+import type { TrailFade, TrailSpan } from './trails'
 
 const { max, min, round } = Math
 
@@ -93,20 +94,24 @@ export type TrailLook = 'colored' | 'gray' | 'off'
 export const TRAIL_LOOKS: readonly TrailLook[] = ['colored', 'gray', 'off']
 
 /**
- * How long trails are: `auto` scales with the replay's speed, so that they cover about a second and a half on screen;
- * otherwise minutes, up to the five a track file holds before its hour (`LEAD_S`). A trail covers a fixed time, so a
- * fast bus's is long and a slow one's short
+ * How long trails are, for a bus going `REF_MPH` (`trails.ts`): `auto` scales with the replay's speed, so that they
+ * cover about a second and a half on screen; otherwise minutes, up to the five a track file holds before its hour
+ * (`LEAD_S`). Faster and slower buses' trails are longer and shorter, by `TrailSpan`
  */
 export const TRAIL_LENGTHS = ['auto', '1', '2', '3', '5'] as const
 export type TrailLength = typeof TRAIL_LENGTHS[number]
 
-/** How the replay draws its buses and trails (`c`, `b`, `tr` and `tl` in its URL) */
+/** How the replay draws its buses and trails (`c`, `b`, `tr`, `tl`, `ts` and `tf` in its URL) */
 export interface MapStyle {
   colorBy: ColorBy
   busLook: BusLook
   trailLook: TrailLook
   trailLength: TrailLength
+  trailSpan: TrailSpan
+  trailFade: TrailFade
 }
+/** Each knob's default, left out of URLs */
+export const MAP_STYLE: MapStyle = { colorBy: 'speed', busLook: 'colored', trailLook: 'colored', trailLength: 'auto', trailSpan: 'mid', trailFade: 'even' }
 
 /**
  * Kinds of service, as NJ TRANSIT numbers its routes: the 100s run to New York, 1–99 are local routes around Newark and

@@ -490,9 +490,9 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
     border-radius: 6px;
   }
 }
-// Color by's select, with the button for the buses' and trails' style beside it
-.color-by > span { display: flex; gap: 0.4rem; }
+// The gear, at the end of the controls, for the drawer of colors and the buses' and trails' style
 .style-toggle {
+  align-self: flex-end;
   display: grid;
   place-items: center;
   width: 3.1rem;
@@ -723,7 +723,8 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
 @media (max-width: 640px) {
   .pick { flex: 1; }
   // Day and route side by side; the colors and the speed under them, the speed wider
-  #replay .map-controls { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); > .pick { grid-column: auto; } }
+  // Day, route and the gear; the speed under them. The drawer, under that, in rows of three
+  #replay .map-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; > .pick { grid-column: auto; } > .speed { grid-column: 1 / -1; grid-row: 2; } }
   #replay .map-style { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .timeline .hours span:nth-child(even) { display: none; }
 }
