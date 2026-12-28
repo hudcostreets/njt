@@ -137,7 +137,7 @@ Trying it on a phone turned up these:
   OpenStreetMap's attribution guidelines ask only that a video's credit be "on screen long enough to be read", or in its end credits or description, with openstreetmap.org/copyright. OpenFreeMap asks videos to credit "OpenFreeMap © OpenMapTiles Data from OpenStreetMap". The movie page gets the option as `cr`, the seconds they show (`0`: none; no `cr`: throughout). It fades them by `--credits-alpha`, which it sets before drawing each frame, as the alpha of their colors: `paintDom` draws a color's alpha but not `opacity`. With no credits, the key moves down to where they were.
 - **Wide pages' larger key** never applied after framing landed: the `@container` rules were less specific than the base ones. They are nested now.
 
-The `/replay` heading is now "Live bus map".
+The `/replay` heading was "Live bus map" here, then "Every bus, replayed" (in step with the home page's "Every bus, live"), as it replays a past day.
 
 **Checked** (Chrome under Playwright, Pixel 7):
 - **Swipes:** before the fix, a swipe up from the slider's left set it to 15 s, and one across the timeline seeked to 3:04 AM. After it, swipes up and down scroll the page and leave both alone, and sideways drags still move them.

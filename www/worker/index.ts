@@ -90,8 +90,8 @@ export function ogMeta(url: URL, version: string): OgMeta {
     imageAlt: 'Map of bus frequency in Hudson County',
   }
   if (page === 'replay') return {
-    title: `${section?.title ?? 'Live bus map'} — ${SITE_TITLE}`,
-    description: 'Every NJ TRANSIT bus, replayed from the positions it reported, colored by how fast it was moving.',
+    title: `${section?.title ?? 'Every bus, replayed'} — ${SITE_TITLE}`,
+    description: 'Every NJ TRANSIT bus, replayed from the positions it reported, colored by its speed or kind of service.',
     url: link,
     image: mapImage(url.origin, mapView(new URLSearchParams()), version),
     imageAlt: 'Map of bus frequency in Hudson County',

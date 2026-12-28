@@ -185,8 +185,8 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   if (movie) return <div ref={movieRoot} className={credits === 0 ? 'movie no-credits' : 'movie'}>{map}{now}<ColorKey palette={palette} colorBy={colorBy} /></div>
   return <>
     <section id="replay">
-      <h1>Live bus map</h1>
-      <p className="chart-subtitle">Every NJ TRANSIT bus, replayed from the positions it reported: {longDay(t)}</p>
+      <h1>Every bus, replayed</h1>
+      <p className="chart-subtitle">From the positions NJ TRANSIT&rsquo;s buses reported: {longDay(t)}</p>
       <div className="map-controls">
         <label className="pick">Day
           <select value={day} onChange={e => setDay(e.target.value)}>
