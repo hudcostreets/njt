@@ -1,11 +1,12 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { clock, hourLabel } from '../lib/et'
 import { BIN_S, HOUR_S } from '../lib/replay'
+import { useSidewaysRange } from '../lib/sidewaysRange'
 
 const W = 1000
 const H = 48
 
-/** One day's buses on the road, and where the replay is in it. Drag, click or use the arrow keys to move. */
+/** One day's buses on the road, and where the replay is in it. Drag (sideways, by touch), click or use the arrow keys to move. */
 export function Timeline({ covered, start, end, t, onSeek }: {
   covered: Map<number, number>
   /** Epoch seconds */
@@ -15,6 +16,9 @@ export function Timeline({ covered, start, end, t, onSeek }: {
   onSeek: (t: number) => void
 }) {
   const x = (at: number) => (at - start) / (end - start) * W
+  // Invisible over the drawing, which spans it end to end
+  const [input, setInput] = useState<HTMLInputElement | null>(null)
+  useSidewaysRange(input, 0)
   const { path, peak } = useMemo(() => {
     const bins = [...covered].filter(([at]) => at >= start && at < end)
     const peak = Math.max(1, ...bins.map(([, n]) => n))
@@ -33,7 +37,7 @@ export function Timeline({ covered, start, end, t, onSeek }: {
           <line className="playhead" x1={x(t)} x2={x(t)} y1={0} y2={H} />
         </svg>
         <input
-          type="range" min={start} max={end - 60} step={60} value={t} onChange={e => onSeek(Number(e.target.value))}
+          ref={setInput} type="range" min={start} max={end - 60} step={60} value={t} onChange={e => onSeek(Number(e.target.value))}
           aria-label="Time of day" aria-valuetext={clock(t)}
         />
       </div>

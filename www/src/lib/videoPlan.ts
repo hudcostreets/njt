@@ -102,7 +102,35 @@ const viewParam = llzParam({ default: { lat: 0, lng: 0, zoom: 0 } })
  * pixels per CSS pixel (`px`: the video's width over the page's), and the view. `x`, the speed nearest the video's pace,
  * sizes the trails as watching at it would.
  */
-export function movieUrl({ from, to, seconds, llz, route, mode, px }: {
+/**
+ * How long a video shows the map's credits: its first seconds (then they fade), throughout, or not at all, leaving the
+ * crediting to whoever shares it. OpenStreetMap's guidelines ask only that a video's credit be "on screen long enough to be
+ * read", or in its end credits or description, with openstreetmap.org/copyright
+ */
+export const CREDITS = {
+  start: { label: 'First\u00a05\u00a0s', seconds: 5 },
+  all: { label: 'Throughout', seconds: null },
+  off: { label: 'Off', seconds: 0 },
+} as const
+export type Credits = keyof typeof CREDITS
+/** After their time, credits fade out over this long */
+export const FADE_S = 1
+
+/** How opaque the credits are, `at` seconds into a video that shows them for `showFor` seconds (null: throughout) */
+export function creditsAlpha(at: number, showFor: number | null): number {
+  if (showFor === null) return 1
+  if (showFor === 0) return 0
+  return max(0, min(1, 1 - (at - showFor) / FADE_S))
+}
+
+/** A movie page's `cr`: how long its credits show, as `CREDITS`' `seconds` */
+export function creditsParam(q: URLSearchParams): number | null {
+  const cr = q.get('cr')
+  const seconds = cr ? Number(cr) : NaN
+  return seconds >= 0 ? seconds : null
+}
+
+export function movieUrl({ from, to, seconds, llz, route, mode, px, credits = null }: {
   from: number
   to: number
   seconds: number
@@ -110,6 +138,8 @@ export function movieUrl({ from, to, seconds, llz, route, mode, px }: {
   route: string | null
   mode: Mode
   px: number
+  /** How long the credits show (`CREDITS`); null, throughout */
+  credits?: number | null
 }): string {
   const params = new URLSearchParams({
     mv: '',
@@ -124,6 +154,7 @@ export function movieUrl({ from, to, seconds, llz, route, mode, px }: {
   const x = rateParam.encode(nearestRate((to - from) / 60 / seconds))
   if (x) params.set('x', x)
   if (route) params.set('r', route)
+  if (credits !== null) params.set('cr', `${credits}`)
   return `/replay?${params.toString().replace(/^mv=&/, 'mv&')}`
 }
 

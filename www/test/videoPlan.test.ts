@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { decodeEt } from '../src/lib/et'
-import { clipEnd, clipStart, frameView, framing, mb, movieUrl, nearestShape, videoBytes, videoName, videoSize } from '../src/lib/videoPlan'
+import {
+  clipEnd, clipStart, CREDITS, creditsAlpha, creditsParam, frameView, framing, mb, movieUrl, nearestShape, videoBytes, videoName, videoSize,
+} from '../src/lib/videoPlan'
 
 const at = (s: string) => decodeEt(s)!
 // Captured from 7:00 to 23:55 on Dec 20 (five-minute bins)
@@ -29,6 +31,21 @@ describe('videoPlan', () => {
     // 3 hours in 15 s is 12 minutes a second: the nearest speed is 10
     expect(movieUrl({ from: at('261220T0800'), to: at('261220T1100'), seconds: 15, llz: { lat: 40.7, lng: -74, zoom: 11 }, route: null, mode: 'light', px: 2 }).split(/[?&]/).slice(-2))
       .toEqual(['T=l', 'x=10'])
+  })
+
+  it('shows the credits for a video’s first 5 s, then fades them over a second; or throughout, or not at all', () => {
+    const alphas = (credits: keyof typeof CREDITS) => [0, 4.9, 5, 5.25, 5.5, 6, 30].map(s => creditsAlpha(s, CREDITS[credits].seconds))
+    expect(alphas('start')).toEqual([1, 1, 1, 0.75, 0.5, 0, 0])
+    expect(alphas('all')).toEqual([1, 1, 1, 1, 1, 1, 1])
+    expect(alphas('off')).toEqual([0, 0, 0, 0, 0, 0, 0])
+    // In the movie page's URL, as `cr`, where they don't show throughout
+    const url = (credits: keyof typeof CREDITS) => movieUrl({
+      from: at('261220T0800'), to: at('261220T0900'), seconds: 30, llz: { lat: 40.7, lng: -74, zoom: 11 }, route: null, mode: 'dark', px: 1, credits: CREDITS[credits].seconds,
+    })
+    const params = (u: string) => new URLSearchParams(u.split('?')[1])
+    expect((['start', 'all', 'off'] as const).map(c => params(url(c)).get('cr'))).toEqual(['5', null, '0'])
+    expect((['start', 'all', 'off'] as const).map(c => creditsParam(params(url(c))))).toEqual([5, null, 0])
+    expect(['cr=x', 'cr=-1', 'cr=', ''].map(q => creditsParam(new URLSearchParams(q)))).toEqual([null, null, null, null])
   })
 
   it('sizes a video by its shape and short side', () => {

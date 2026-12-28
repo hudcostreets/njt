@@ -120,3 +120,30 @@ A phone's first video showed about twice the area it was framed on, with a key t
 - **The size estimate** is mediabunny's target bitrate at tk-movie's `'high'` quality, so it is shown as "up to". A phone's hardware encoder hit it exactly (22.9 MB for 1080 × 1920 × 30 s). Desktop Chrome encodes at a fixed quantizer, and the dark map came to about half (1.5 MB against 3.1 MB for 540 × 960 × 15 s).
 
 **Checked**: at Pixel 7 size, a tall 540 × 960 recording's first frame matches the frame's preview in extent and layout. The map's labels and dots are smaller in the video, since the 285 px frame is drawn on a 360 px page. On desktop (1470 px wide), the frame is wide by default, 1168 × 657, on a page that size. Closing restores the live clock, and the map lets go after a scroll.
+
+## On a phone, and the credits (after framing)
+
+Trying it on a phone turned up these:
+- **The options were off screen.** The button opened them below the player, past the bottom of a phone's screen, so it looked like a toggle for the frame alone. Now it is a disclosure, like `<details>`: a ▸ beside the download arrow turns ▾ while the options are open. Opening scrolls them into view, as far as it can without pushing the map's top off the screen. The panel puts "Make the video" and its summary first, under a one-line instruction.
+- **Swipes on the map moved it while framed.** Now only the frame takes gestures: around it, the dimmed bands (`.video-mask`, which replace the frame's box shadow) catch touches and wheel turns, so they scroll the page.
+- **Scrolling past the speed slider or the timeline moved them.** A browser moves a range input to where a finger lands, before it knows the finger is scrolling. `lib/sidewaysRange.ts` makes them move only for a sideways drag, on a touch screen. The input stops taking pointer events, and its parent takes them, with `touch-action: pan-y`. The keyboard still moves it, and so do a mouse's clicks and drags.
+- **use-kbd's SpeedDial covered the download button** when the button was within about 60 px of the screen's bottom. `lib/clearOfSpeedDial.ts` hides the dial while it would cover the button or the panel.
+- **MapLibre's own credits** open with the map, over where the frame's are, until it's first moved. Framing folds them.
+- **The credits clashed** in a dark video, white as MapLibre draws them. They now sit on the clock's and key's veil, in the theme's text color. A new option, **Credits**, is remembered with the rest:
+  - **First 5 s**, the default: then they fade out over a second.
+  - **Throughout.**
+  - **Off**: the panel shows the credit line to paste where the video is shared.
+
+  OpenStreetMap's attribution guidelines ask only that a video's credit be "on screen long enough to be read", or in its end credits or description, with openstreetmap.org/copyright. OpenFreeMap asks videos to credit "OpenFreeMap © OpenMapTiles Data from OpenStreetMap". The movie page gets the option as `cr`, the seconds they show (`0`: none; no `cr`: throughout). It fades them by `--credits-alpha`, which it sets before drawing each frame, as the alpha of their colors: `paintDom` draws a color's alpha but not `opacity`. With no credits, the key moves down to where they were.
+- **Wide pages' larger key** never applied after framing landed: the `@container` rules were less specific than the base ones. They are nested now.
+
+The `/replay` heading is now "Live bus map".
+
+**Checked** (Chrome under Playwright, Pixel 7):
+- **Swipes:** before the fix, a swipe up from the slider's left set it to 15 s, and one across the timeline seeked to 3:04 AM. After it, swipes up and down scroll the page and leave both alone, and sideways drags still move them.
+- **Opening** with the button near the screen's bottom scrolls the map to the top, with "Make the video" in view under the player. A second tap closes the options.
+- **While framed,** a swipe on the band beside the frame scrolls the page and leaves the map's view alone; one in the frame moves the map.
+- **The SpeedDial** is hidden wherever the button would be under it.
+- **A 540 × 960, 15 s recording** with "First 5 s": the credits are full at 1 s, half faded at 5.5 s, and gone by 8 s.
+- **The movie page:** at 1072 × 603, the key is at 52 px from the bottom, 0.88 rem; at 360 × 640, at 58 px, 0.8 rem. With `cr=0`, the credits are hidden and the key sits at 24 px and 12 px.
+- **On desktop** (in Chrome), the options open below the player. The slider keeps the browser's own mouse handling.

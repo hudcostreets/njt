@@ -25,7 +25,7 @@ export const PAGE_SECTIONS: Record<Page, readonly Section[]> = {
     { id: 'about-routes', code: 'x', title: 'About the route map' },
   ],
   replay: [
-    { id: 'replay', code: 'w', title: 'Watch the buses' },
+    { id: 'replay', code: 'w', title: 'Live bus map' },
     { id: 'about-replay', code: 'd', title: 'About this replay' },
   ],
   data: [

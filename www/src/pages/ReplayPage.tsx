@@ -14,6 +14,8 @@ import { hourQuery, useCoverage } from '../lib/data'
 import { clock, dayEnd, dayStart, decodeEt, encodeEt, etDay, longDay, shortDay } from '../lib/et'
 import { RATES, rateLabel, rateParam, stepRate } from '../lib/rates'
 import { BIN_S, defaultStart, HOUR_S, hourOf, nextCovered } from '../lib/replay'
+import { useSidewaysRange } from '../lib/sidewaysRange'
+import { creditsAlpha, creditsParam } from '../lib/videoPlan'
 import { useMode } from '../lib/useMode'
 
 const { floor, max, min } = Math
@@ -52,7 +54,11 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     if (!movie || !from || !to || !(seconds > 0) || !(fps > 0)) return null
     return { fps, at: movieTimes(from, to, seconds, fps).filter(t => nextCovered(covered, t) === t) }
   })
+  // Movie mode's credits (`?cr=5`): for the video's first seconds, then fading; `cr=0`, not at all; no `cr`, throughout
+  const [credits] = useState(() => creditsParam(new URLSearchParams(location.search)))
   const movieRoot = useRef<HTMLDivElement>(null)
+  // The frame being drawn, for how opaque the credits are in it
+  const movieFrameAt = useRef(0)
   const [url, setUrl] = useUrlState('t', timeParam)
   const [rate, setRate] = useUrlState('x', rateParam)
   const [route, setRoute] = useUrlState('r', stringParam())
@@ -129,6 +135,8 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   // Framing a video (`VideoMaker`), over the map's frame
   const [framing, setFraming] = useState(false)
   const [frameBox, setFrameBox] = useState<HTMLDivElement | null>(null)
+  const [speed, setSpeed] = useState<HTMLInputElement | null>(null)
+  useSidewaysRange(speed)
   const movieReady = useCallback((t: number) => loaded.current === hourOf(t), [])
   const { seek: movieSeek, onFrame: movieFrame } = useMovieSeek({ on: movie, setT, ready: movieReady, map: () => mapRef.current })
   const onFrame = useCallback((t: number | null, map: MaplibreMap) => {
@@ -138,8 +146,17 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   useMoviePage(times ? {
     frames: times.at.length,
     fps: times.fps,
-    seek: i => movieSeek(times.at[i]),
-    draw: ctx => { if (movieRoot.current) paintDom(ctx, movieRoot.current) },
+    seek: i => {
+      movieFrameAt.current = i
+      return movieSeek(times.at[i])
+    },
+    draw: ctx => {
+      const root = movieRoot.current
+      if (!root) return
+      // As a color's alpha (`App.scss`): `paintDom` draws that, not `opacity`
+      root.style.setProperty('--credits-alpha', `${creditsAlpha(movieFrameAt.current / times.fps, credits)}`)
+      paintDom(ctx, root)
+    },
   } : null)
   const map = (
     <ReplayMap
@@ -155,10 +172,10 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
       <span>{!has ? 'Nothing captured' : route ? `Route ${route}` : buses !== undefined && `${buses.toLocaleString()} buses statewide`}</span>
     </div>
   )
-  if (movie) return <div ref={movieRoot} className="movie">{map}{now}<SpeedKey palette={palette} /></div>
+  if (movie) return <div ref={movieRoot} className={credits === 0 ? 'movie no-credits' : 'movie'}>{map}{now}<SpeedKey palette={palette} /></div>
   return <>
     <section id="replay">
-      <h1>Watch the buses</h1>
+      <h1>Live bus map</h1>
       <p className="chart-subtitle">Every NJ TRANSIT bus, replayed from the positions it reported: {longDay(t)}</p>
       <div className="map-controls">
         <label className="pick">Day
@@ -176,7 +193,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
         <label className="pick speed">Each second shows
           <span>
             <input
-              type="range" min={0} max={RATES.length - 1} step={1} value={RATES.indexOf(rate as typeof RATES[number])}
+              ref={setSpeed} type="range" min={0} max={RATES.length - 1} step={1} value={RATES.indexOf(rate as typeof RATES[number])}
               onChange={e => setRate(RATES[Number(e.target.value)])} aria-valuetext={rateLabel(rate)}
             />
             <output>{rateLabel(rate)}</output>
@@ -193,7 +210,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d={playing ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M8 5v14l11-7z'} /></svg>
         </button>
         <Timeline covered={covered} start={from} end={to} t={t} onSeek={seek} />
-        {canMakeVideos && <VideoButton active={framing} onClick={() => { pause(); setFraming(f => !f) }} />}
+        {canMakeVideos && <VideoButton open={framing} onClick={() => { pause(); setFraming(f => !f) }} />}
       </div>
       {framing && frameBox && (
         <VideoMaker box={frameBox} t={t} covered={covered} llz={llz} route={route ?? null} mode={mode} onRecord={pause} onClose={() => setFraming(false)}>
