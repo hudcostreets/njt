@@ -149,39 +149,38 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
 
   useEffect(() => {
     if (!overlay.current) return
-    if (!hour || !pathColors) {
-      drawn.current = null
-      overlay.current.setProps({ layers: [] })
-      return
-    }
-    const at = heads.current = headsAt(hour, t, heads.current, hold)
-    if (route !== null) {
-      let n = 0
-      for (let i = 0; i < at.count; i++) {
-        if (hour.routes[at.paths[i]] !== route) continue
-        at.paths[n] = at.paths[i]
-        at.vertices[n] = at.vertices[i]
-        at.positions.copyWithin(2 * n++, 2 * i, 2 * i + 2)
-      }
-      at.count = n
-    }
-    const color = new Uint8Array(4 * at.count)
-    for (let i = 0; i < at.count; i++) {
-      const bin = hour.bins[at.vertices[i]]
-      color.set([...colorOf(at.paths[i], at.vertices[i]), bin === PARKED ? 130 : 255], 4 * i)
-    }
     const zoomed = (map.current?.getZoom() ?? 11) - 10
     const radius = max(2.5, min(9, 3.4 + zoomed))
-    drawn.current = t
+    // The trains draw while the buses are still loading, or if they fail to
+    const buses = hour && pathColors ? (() => {
+      const at = heads.current = headsAt(hour, t, heads.current, hold)
+      if (route !== null) {
+        let n = 0
+        for (let i = 0; i < at.count; i++) {
+          if (hour.routes[at.paths[i]] !== route) continue
+          at.paths[n] = at.paths[i]
+          at.vertices[n] = at.vertices[i]
+          at.positions.copyWithin(2 * n++, 2 * i, 2 * i + 2)
+        }
+        at.count = n
+      }
+      const color = new Uint8Array(4 * at.count)
+      for (let i = 0; i < at.count; i++) {
+        const bin = hour.bins[at.vertices[i]]
+        color.set([...colorOf(at.paths[i], at.vertices[i]), bin === PARKED ? 130 : 255], 4 * i)
+      }
+      return replayLayers({
+        paths: hour, heads: at, t, trail, pathColors, headColors: color,
+        width: max(2, min(7, 2.4 + zoomed * .8)), radius,
+        outline: { color: rgb(palette.surface), width: zoomed > 1 ? 1 : .5 },
+        pickable: !movie, ids: { trails: 'trails', heads: 'buses' },
+      })
+    })() : []
+    drawn.current = buses.length ? t : null
     overlay.current.setProps({
       onHover, onClick,
       layers: [
-        ...replayLayers({
-          paths: hour, heads: at, t, trail, pathColors, headColors: color,
-          width: max(2, min(7, 2.4 + zoomed * .8)), radius,
-          outline: { color: rgb(palette.surface), width: zoomed > 1 ? 1 : .5 },
-          pickable: !movie, ids: { trails: 'trails', heads: 'buses' },
-        }),
+        ...buses,
         // Larger than the buses, and ringed in the text color rather than the background's: PATH's red, orange and
         // blue are close to the buses' speed colors
         trains && new ScatterplotLayer<PathTrain>({
