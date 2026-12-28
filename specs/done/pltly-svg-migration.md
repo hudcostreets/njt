@@ -65,3 +65,4 @@ Strict mode throws `UnsupportedFeatureError`, naming the attribute (e.g. `layout
 - One visible difference: hairline-thin "Service alerts" segments (e.g. Dec 27–28, about 0.01 GB of a 2 GB bar) show as faint lines in the SVG chart, where plotly drew nothing.
 - Legend hover fades the other feeds (0.3 opacity). Production showed no fade under Playwright's synthetic hover, so this couldn't be compared there.
 - No Vite config change was needed, but a running dev server has to be restarted (`--force`) after the bump: it kept the old pltly's `exports`, so `pltly/react/svg` failed to resolve.
+- Then pltly dist `91a6181` (`0.1.0-dist.74696cd`) gave stacked bars plotly's `shape-rendering: crispEdges`, and the thin-segment lines are gone: the light chart's Dec 27–28 bar tops match production's.

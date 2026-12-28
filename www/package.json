@@ -31,7 +31,7 @@
     "hyparquet": "^1.35.3",
     "jq-web": "^0.6.2",
     "maplibre-gl": "^5.20.0",
-    "pltly": "https://github.com/runsascoded/pltly#bdb07775503f92609639f4a5fd98d02a55bcec48",
+    "pltly": "https://github.com/runsascoded/pltly#91a6181360ee6c99a0687632cf3ecc403965453d",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.18.4",
