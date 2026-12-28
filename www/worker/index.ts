@@ -227,8 +227,7 @@ export async function liveTracks(bucket: Snapshots, now = Date.now()): Promise<U
   return encodeTracks(builder.tracks(), from)
 }
 
-/** The runtime gzips it on the way out. Gzipped here instead (`encodeBody: 'manual'`), the edge cache would store a
- *  copy gzipped twice. */
+/** The runtime gzips it on the way out, a miss or a hit (`forCache`, `fromCache`) */
 const gzipped = (data: Uint8Array, headers: Record<string, string>): Response =>
   new Response(data, { headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', ...headers } })
 
@@ -332,8 +331,26 @@ export async function scheduleResponse(bucket: Bucket, path: string): Promise<Re
   })
 }
 
-/** Where a cached response keeps the `cache-control` it was made with */
+/** Where a cached response keeps the `cache-control` and `content-encoding` it was made with */
 const KEPT = 'x-cache-control'
+const KEPT_ENCODING = 'x-content-encoding'
+
+/**
+ * The copy of a response the edge cache stores: its `cache-control` kept beside it (`fromCache`), and its body as made,
+ * not gzipped. Given a gzipped body, the cache in production hands it back decoded, still labeled `content-encoding:
+ * gzip`, while `wrangler dev`'s hands it back as stored, so neither copy could be served as it comes. Without the
+ * label, both hand back the body as made, and the runtime gzips it on the way out.
+ */
+export function forCache(response: Response): Response {
+  const headers = new Headers(response.headers)
+  headers.set(KEPT, headers.get('cache-control') ?? '')
+  const encoding = headers.get('content-encoding')
+  if (encoding !== null) {
+    headers.set(KEPT_ENCODING, encoding)
+    headers.delete('content-encoding')
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+}
 
 /**
  * A response from the edge cache, as it was made. On a cache hit, the zone's Browser Cache TTL (4 hours) replaces any
@@ -344,23 +361,20 @@ export function fromCache(hit: Response): Response {
   const headers = new Headers(hit.headers)
   const kept = headers.get(KEPT)
   if (kept !== null) headers.set('cache-control', kept)
+  const encoding = headers.get(KEPT_ENCODING)
+  if (encoding !== null) headers.set('content-encoding', encoding)
   headers.delete(KEPT)
+  headers.delete(KEPT_ENCODING)
   headers.delete('cf-cache-status')
   headers.set('x-edge-cache', 'hit')
-  // A hit's body is as stored: already gzipped, if it says so
-  return new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers, encodeBody: headers.has('content-encoding') ? 'manual' : 'automatic' })
+  return new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers })
 }
 
 async function cached(request: Request, ctx: ExecutionContext, make: () => Promise<Response>): Promise<Response> {
   const hit = await caches.default.match(request)
   if (hit) return fromCache(hit)
   const response = await make()
-  if (response.ok) {
-    response.headers.set(KEPT, response.headers.get('cache-control') ?? '')
-    const copy = response.clone()
-    response.headers.delete(KEPT)
-    ctx.waitUntil(caches.default.put(request, copy))
-  }
+  if (response.ok) ctx.waitUntil(caches.default.put(request, forCache(response.clone())))
   return response
 }
 

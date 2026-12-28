@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 // `og.ts` draws the cards; these tests only need its titles
 vi.mock('workers-og', () => ({ ImageResponse: Response }))
-const { filesStore, fromCache, liveTracks, mapView, ogMeta, scheduleResponse, serveAsset, siteData } = await import('../worker/index')
+const { filesStore, forCache, fromCache, liveTracks, mapView, ogMeta, scheduleResponse, serveAsset, siteData } = await import('../worker/index')
 const { transit_realtime: rt } = (await import('gtfs-realtime-bindings')).default
 const { decodeTracks } = await import('../../workers/lib/tracks')
 
@@ -240,5 +240,28 @@ describe('edge cache hits', () => {
       ['x-edge-cache', 'hit'],
     ])
     expect(await out.text()).toBe('{}')
+  })
+
+  it('are stored as made, not gzipped, and gzipped on the way out, as a miss is', async () => {
+    const body = new Uint8Array([0x4e, 0x4a, 0x54, 0x54, 1, 2, 3])
+    const made = new Response(body, { headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', 'cache-control': 'public, max-age=5' } })
+    const stored = forCache(made)
+    expect([...stored.headers].sort()).toEqual([
+      ['cache-control', 'public, max-age=5'],
+      ['content-type', 'application/octet-stream'],
+      ['x-cache-control', 'public, max-age=5'],
+      ['x-content-encoding', 'gzip'],
+    ])
+    // The zone's Browser Cache TTL, as production's cache hands a hit back
+    stored.headers.set('cache-control', 'public, max-age=14400')
+    stored.headers.set('cf-cache-status', 'HIT')
+    const out = fromCache(stored)
+    expect([...out.headers].sort()).toEqual([
+      ['cache-control', 'public, max-age=5'],
+      ['content-encoding', 'gzip'],
+      ['content-type', 'application/octet-stream'],
+      ['x-edge-cache', 'hit'],
+    ])
+    expect(new Uint8Array(await out.arrayBuffer())).toEqual(body)
   })
 })
