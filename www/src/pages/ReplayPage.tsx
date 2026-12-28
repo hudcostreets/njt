@@ -207,13 +207,13 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
             <option value="route">Route</option>
           </select>
         </label>
-        <label className="pick speed">Each second shows
+        <label className="pick speed">
+          <span>Each second shows <output>{rateLabel(rate)}</output></span>
           <span>
             <input
               ref={setSpeed} type="range" min={0} max={RATES.length - 1} step={1} value={RATES.indexOf(rate as typeof RATES[number])}
               onChange={e => setRate(RATES[Number(e.target.value)])} aria-valuetext={rateLabel(rate)}
             />
-            <output>{rateLabel(rate)}</output>
           </span>
         </label>
       </div>

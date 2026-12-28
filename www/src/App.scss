@@ -489,9 +489,9 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
     border-radius: 6px;
   }
 }
-// The speed: a slider over `lib/rates.ts`' stops, and the one picked
+// The speed: a slider over `lib/rates.ts`' stops, the one picked named in the label
 .speed {
-  > span {
+  > span:last-child {
     display: flex;
     align-items: center;
     gap: 0.6rem;
@@ -501,8 +501,8 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
     border: 1px solid var(--toggle-border);
     border-radius: 6px;
   }
-  input { flex: 1; min-width: 9rem; margin: 0; accent-color: var(--toggle-active-bg); cursor: pointer; }
-  output { min-width: 3.6em; font-size: 1rem; color: var(--text); font-variant-numeric: tabular-nums; text-align: right; }
+  input { flex: 1; width: 9rem; min-width: 0; margin: 0; accent-color: var(--toggle-active-bg); cursor: pointer; }
+  output { color: var(--text); font-weight: 600; }
 }
 .replay-frame { position: relative; }
 .now {
