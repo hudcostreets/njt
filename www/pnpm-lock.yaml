@@ -32,8 +32,8 @@ importers:
         specifier: ~9.4.3
         version: 9.4.3
       '@rdub/deck-map':
-        specifier: https://github.com/runsascoded/deck-map#686179c99b7ece115725445668e0e0c6676524f3
-        version: https://codeload.github.com/runsascoded/deck-map/tar.gz/686179c99b7ece115725445668e0e0c6676524f3(maplibre-gl@5.24.2)(react@19.3.1)
+        specifier: https://github.com/runsascoded/deck-map#dc0b6141b9eed498a5909996d44a8cda1c3324ed
+        version: https://codeload.github.com/runsascoded/deck-map/tar.gz/dc0b6141b9eed498a5909996d44a8cda1c3324ed(maplibre-gl@5.24.2)(react@19.3.1)
       '@rdub/file-tree':
         specifier: https://github.com/runsascoded/file-tree#ca0c1d8a2b9234e0084655182605e197b9a11d10
         version: https://codeload.github.com/runsascoded/file-tree/tar.gz/ca0c1d8a2b9234e0084655182605e197b9a11d10(hyparquet@1.35.3)(jq-web@0.6.2)(react-dom@19.3.1(react@19.3.1))(react-router-dom@7.18.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(use-prms@https://codeload.github.com/runsascoded/use-prms/tar.gz/9f401bc19fcd3313062d6c55d0d91c8257295b20(react@19.3.1)(vue@3.5.48(typescript@5.9.3)))
@@ -1152,9 +1152,9 @@ packages:
   '@probe.gl/stats@4.1.2':
     resolution: {integrity: sha512-Hqc0UIHd0IZ2+JbovzTz7lYG7CY9D8yCB81zyP92Zl9UDSPcw2cLbTySW14keAQeAo1sjGjUw0+KHxr0Y2h/hA==}
 
-  '@rdub/deck-map@https://codeload.github.com/runsascoded/deck-map/tar.gz/686179c99b7ece115725445668e0e0c6676524f3':
-    resolution: {tarball: https://codeload.github.com/runsascoded/deck-map/tar.gz/686179c99b7ece115725445668e0e0c6676524f3}
-    version: 0.0.3-dist.0232e38
+  '@rdub/deck-map@https://codeload.github.com/runsascoded/deck-map/tar.gz/dc0b6141b9eed498a5909996d44a8cda1c3324ed':
+    resolution: {tarball: https://codeload.github.com/runsascoded/deck-map/tar.gz/dc0b6141b9eed498a5909996d44a8cda1c3324ed}
+    version: 0.0.4-dist.06e7c0d
     peerDependencies:
       maplibre-gl: ^4.0.0 || ^5.0.0
       react: ^18.0.0 || ^19.0.0
@@ -4865,7 +4865,7 @@ snapshots:
 
   '@probe.gl/stats@4.1.2': {}
 
-  '@rdub/deck-map@https://codeload.github.com/runsascoded/deck-map/tar.gz/686179c99b7ece115725445668e0e0c6676524f3(maplibre-gl@5.24.2)(react@19.3.1)':
+  '@rdub/deck-map@https://codeload.github.com/runsascoded/deck-map/tar.gz/dc0b6141b9eed498a5909996d44a8cda1c3324ed(maplibre-gl@5.24.2)(react@19.3.1)':
     optionalDependencies:
       maplibre-gl: 5.24.2
       react: 19.3.1

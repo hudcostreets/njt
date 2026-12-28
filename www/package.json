@@ -24,7 +24,7 @@
     "@deck.gl/mapbox": "~9.4.2",
     "@deck.gl/mesh-layers": "~9.4.2",
     "@luma.gl/core": "~9.4.3",
-    "@rdub/deck-map": "https://github.com/runsascoded/deck-map#686179c99b7ece115725445668e0e0c6676524f3",
+    "@rdub/deck-map": "https://github.com/runsascoded/deck-map#dc0b6141b9eed498a5909996d44a8cda1c3324ed",
     "@rdub/file-tree": "https://github.com/runsascoded/file-tree#ca0c1d8a2b9234e0084655182605e197b9a11d10",
     "@tanstack/react-query": "^5.102.3",
     "gtfs-realtime-bindings": "^3.0.0",
