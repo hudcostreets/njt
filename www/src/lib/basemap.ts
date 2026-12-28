@@ -4,7 +4,7 @@ import * as maplibregl from 'maplibre-gl'
 import type { ExpressionSpecification, FilterSpecification, Map, StyleSpecification } from 'maplibre-gl'
 import type { LLZ } from 'use-prms'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { FOCUS_TO_ZOOM } from './focusToZoom'
+import { FOCUS_TO_ZOOM, foldCredits } from '@rdub/deck-map'
 import { PALETTES, type Mode } from './palette'
 
 const STYLES: Record<Mode, string> = {
@@ -132,6 +132,8 @@ export function createMap({ container, llz: { lat, lng, zoom }, mode, minZoom = 
   })
   map.touchZoomRotate.disableRotation()
   map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: credit }))
+  // Five seconds after the map comes into view, or once it's moved or clicked, as OpenStreetMap's attribution guidelines
+  // allow; a map that isn't interactive (movie mode, for videos) keeps them showing
   if (interactive) foldCredits(map)
   if (interactive) {
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
@@ -152,36 +154,3 @@ export function createMap({ container, llz: { lat, lng, zoom }, mode, minZoom = 
     },
   }
 }
-
-/** The credits fold into their (i) button five seconds after the map comes into view, or once it's moved or clicked: as
- *  OpenStreetMap's attribution guidelines allow, the button showing them again. A map that isn't interactive (movie
- *  mode, for videos) keeps them showing. */
-function foldCredits(map: Map) {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const fold = () => {
-    // Not there until the style loads and the control goes compact
-    const credits = map.getContainer().querySelector('.maplibregl-ctrl-attrib.maplibregl-compact-show')
-    if (!credits) {
-      timer = setTimeout(fold, 1000)
-      return
-    }
-    credits.classList.remove('maplibregl-compact-show')
-    stop()
-  }
-  const seen = new IntersectionObserver(([entry]) => {
-    if (entry?.isIntersecting && timer === undefined) timer = setTimeout(fold, 5000)
-  })
-  seen.observe(map.getContainer())
-  // Moved by someone, rather than by the page
-  const onMove = (e: { originalEvent?: unknown }) => { if (e.originalEvent) fold() }
-  map.on('movestart', onMove)
-  map.on('click', fold)
-  function stop() {
-    clearTimeout(timer)
-    seen.disconnect()
-    map.off('movestart', onMove)
-    map.off('click', fold)
-  }
-  map.once('remove', stop)
-}
-

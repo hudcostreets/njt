@@ -4,7 +4,7 @@ import type { DataDrivenPropertyValueSpecification, ExpressionSpecification, Fil
 import type { FeatureCollection, Polygon } from 'geojson'
 import type { LLZ } from 'use-prms'
 import { createMap } from '../lib/basemap'
-import { focusToZoom } from '../lib/focusToZoom'
+import { focusToZoom } from '@rdub/deck-map'
 import type { Mode, Palette } from '../lib/palette'
 import { ZOOM_SCALE } from '../lib/corridors'
 import { LABEL_PX, N_COLORS, TRUNK, ZOOMS, type PieceProps, type RouteMapData } from '../lib/routeMap'

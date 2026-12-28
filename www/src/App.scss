@@ -277,14 +277,12 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   border-radius: 8px;
   overflow: hidden;
   background: var(--bg-surface);
-  // Scrolling zooms the map, not the page (`focusToZoom.ts`)
+  // Scrolling zooms the map, not the page (deck-map's `focusToZoom`)
   &.focused { border-color: var(--link); box-shadow: 0 0 0 1px var(--link); }
   .canvas { position: absolute; inset: 0; }
   .map-error { position: absolute; inset: auto 0.75rem 2.5rem; margin: 0; padding: 0.5rem 0.75rem; background: var(--bg-surface); border-radius: 6px; }
 }
 .maplibregl-ctrl-attrib { font-size: 11px; }
-// MapLibre's "Tap the map to…" hint, when `focusToZoom` holds it back
-.hint-quiet .maplibregl-cooperative-gesture-screen { opacity: 0 !important; transition: opacity .3s !important; }
 .maplibregl-ctrl-attrib, .maplibregl-ctrl-attrib a { color: #333; }
 .map-key {
   margin-top: 0.75rem;

@@ -6,7 +6,7 @@ import type { LLZ } from 'use-prms'
 import { createMap } from '../lib/basemap'
 import { lineColor, lines, type Brt } from '../lib/brt'
 import { BUCKETS, type Corridors } from '../lib/corridors'
-import { focusToZoom } from '../lib/focusToZoom'
+import { focusToZoom } from '@rdub/deck-map'
 import type { Mode, Palette } from '../lib/palette'
 import type { Stops } from '../lib/ridership'
 
