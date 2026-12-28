@@ -8,13 +8,15 @@ import { createMap } from '../lib/basemap'
 import { focusToZoom } from '../lib/focusToZoom'
 import { PALETTES, type Mode, type Palette } from '../lib/palette'
 import { type PathTrain, sameTrain, trainWhere } from '../lib/path'
-import { type ColorBy, PARKED, SERVICES, serviceOf, SPEEDS, type Hour } from '../lib/replay'
+import { type ColorBy, PARKED, routeShade, SERVICES, serviceOf, SHADES, SPEEDS, type Hour } from '../lib/replay'
 import { headsAt, replayLayers, type Heads } from 'tk-replay'
 
 const { max, min, round } = Math
 
 type Rgb = [number, number, number]
 const rgb = (hex: string): Rgb => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) as Rgb
+/** The shade (`palette.services`) a kind of service is drawn in, by itself */
+const MID = 2
 
 /** `24:10:00` → `12:10 AM` */
 function tripStart(hms: string): string {
@@ -116,13 +118,13 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
   useEffect(() => { focus.current?.hold(keepFocus) }, [keepFocus])
 
   const colors = useMemo(() => palette.speeds.map(rgb), [palette])
-  const serviceColors = useMemo(() => palette.routes.slice(0, SERVICES.length).map(rgb), [palette])
-  // Each track's kind of service
-  const services = useMemo(() => hour && Uint8Array.from(hour.routes, serviceOf), [hour])
-  // A point's color: by its speed, or its track's service
+  // Each track's color when not by speed: its service's, or its route's shade of that, as `SERVICES * SHADES + shade`
+  const shades = useMemo(() => palette.services.flatMap(family => family.map(rgb)), [palette])
+  const tracks = useMemo(() => hour && Uint8Array.from(hour.routes, route => serviceOf(route) * SHADES + (colorBy === 'route' ? routeShade(route) : MID)), [hour, colorBy])
+  // A point's color: by its speed, or its track's
   const colorOf = useCallback((track: number, point: number): Rgb =>
-    colorBy === 'service' && services ? serviceColors[services[track]] : colors[hour!.bins[point]],
-  [colorBy, services, serviceColors, colors, hour])
+    colorBy !== 'speed' && tracks ? shades[tracks[track]] : colors[hour!.bins[point]],
+  [colorBy, tracks, shades, colors, hour])
   // Each point's trail color, hiding other routes' when one is picked. The same array while nothing here changes, as
   // `replayLayers` rebuilds the trails' buffers for a new one
   const pathColors = useMemo(() => {
@@ -242,9 +244,9 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
             <h3>Route {hour.routes[found.track]}</h3>
             {picked.pinned && <button type="button" className="close" aria-label="Close" onClick={() => setPicked(null)}>×</button>}
           </header>
-          {colorBy === 'service'
+          {colorBy !== 'speed'
             ? <div className="big">
-              <i style={{ background: palette.routes[serviceOf(hour.routes[found.track])] }} />
+              <i style={{ background: routeColor(palette, hour.routes[found.track], colorBy) }} />
               <b>{SERVICES[serviceOf(hour.routes[found.track])].replace(/ \(.*/, '')}</b>
             </div>
             : <div className="big">
@@ -253,7 +255,7 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
             </div>}
           <p>
             Bus {picked.vehicle}, on the {tripStart(hour.starts[found.track])} trip
-            {colorBy === 'service' && <>: {speedText(bin, hour.speeds[found.point]).toLowerCase()}</>}
+            {colorBy !== 'speed' && <>: {speedText(bin, hour.speeds[found.point]).toLowerCase()}</>}
           </p>
           {picked.pinned && (
             <button type="button" className="more" onClick={() => onRoute(route === null ? hour.routes[found.track] : null)}>
@@ -268,16 +270,35 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
 
 const speedText = (bin: number, mph: number) => bin === PARKED ? 'Waiting' : bin < SPEEDS.length ? `${round(mph)} mph` : ''
 
+/** A route's color, by service or by route */
+const routeColor = (palette: Palette, route: string, colorBy: ColorBy) =>
+  palette.services[serviceOf(route)][colorBy === 'route' ? routeShade(route) : MID]
+
 /** What the colors mean */
 export function ColorKey({ palette, colorBy = 'speed' }: { palette: Palette, colorBy?: ColorBy }) {
-  const [title, items] = colorBy === 'service'
-    ? ['Service', SERVICES.map((label, i) => [label, palette.routes[i]])]
-    : ['Bus speed', [...SPEEDS.map(s => s.label), 'Waiting'].map((label, i) => [label, palette.speeds[i]])]
+  if (colorBy === 'speed') return (
+    <div className="map-key">
+      <b>Bus speed</b>
+      <ul>
+        {[...SPEEDS.map(s => s.label), 'Waiting'].map((label, i) => (
+          <li key={label}><i className="swatch" style={{ background: palette.speeds[i] }} />{label}</li>
+        ))}
+      </ul>
+    </div>
+  )
+  // By route, a family of shades for each service, darkest first
   return (
     <div className="map-key">
-      <b>{title}</b>
+      <b>{colorBy === 'route' ? 'Route' : 'Service'}</b>
       <ul>
-        {items.map(([label, color]) => <li key={label}><i className="swatch" style={{ background: color }} />{label}</li>)}
+        {SERVICES.map((label, i) => (
+          <li key={label}>
+            {colorBy === 'route'
+              ? <span className="shades">{palette.services[i].map(color => <i key={color} className="swatch" style={{ background: color }} />)}</span>
+              : <i className="swatch" style={{ background: palette.services[i][MID] }} />}
+            {label}
+          </li>
+        ))}
       </ul>
     </div>
   )

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { decodeTracks, encodeTracks, type Track } from '../../workers/lib/tracks'
 import { dayEnd, dayStart, decodeEt, encodeEt, etDay } from '../src/lib/et'
 import { headsAt } from 'tk-replay'
-import { coverage, defaultStart, nextCovered, PARKED, scrubTime, serviceOf, speedBin, withSpeeds } from '../src/lib/replay'
+import { coverage, defaultStart, nextCovered, PARKED, routeShade, scrubTime, serviceOf, speedBin, withSpeeds } from '../src/lib/replay'
 
 const HOUR = 1797717600
 // About 111 m per .001° of latitude
@@ -89,5 +89,14 @@ describe('serviceOf', () => {
   it('sorts routes into kinds of service by number', () => {
     const routes = ['1', '99', '100', '126', '199', '200', '319', '459', '986', 'go25', 'GO28', 'BRT', '']
     expect(routes.map(serviceOf)).toEqual([1, 1, 0, 0, 0, 2, 2, 2, 2, 1, 1, 2, 2])
+  })
+})
+
+describe('routeShade', () => {
+  it('gives neighboring route numbers far-apart shades, the same for a route every time', () => {
+    expect(['84', '85', '86', '87', '88', '123', '125', '126', 'go25', 'GO28'].map(routeShade)).toEqual([0, 2, 1, 3, 0, 3, 2, 1, 2, 0])
+    // Without a number: from its name
+    expect(['BRT', 'X'].map(routeShade)).toEqual([0, 0])
+    expect(['Y', 'Z'].map(routeShade)).toEqual([2, 1])
   })
 })

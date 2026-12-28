@@ -129,8 +129,8 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     'replay:faster': { label: 'Faster', group: 'Replay', keywords: ['speed'], defaultBindings: [']'], handler: () => setRate(stepRate(rate, 1)) },
     'replay:slower': { label: 'Slower', group: 'Replay', keywords: ['speed'], defaultBindings: ['['], handler: () => setRate(stepRate(rate, -1)) },
     'replay:color': {
-      label: 'Color buses by speed or service', group: 'Replay', keywords: ['route', 'colour'], defaultBindings: ['c'],
-      handler: () => setColorBy(colorBy === 'speed' ? 'service' : 'speed'),
+      label: 'Color buses by speed, service or route', group: 'Replay', keywords: ['colour'], defaultBindings: ['c'],
+      handler: () => setColorBy(COLOR_BYS[(COLOR_BYS.indexOf(colorBy) + 1) % COLOR_BYS.length]),
     },
     'replay:all': { label: 'Show all routes', group: 'Replay', defaultBindings: [], handler: () => setRoute(undefined) },
     ...Object.fromEntries((routes ?? []).map(r => [`route:${r}`, {
@@ -204,6 +204,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
           <select value={colorBy} onChange={e => setColorBy(e.target.value as typeof colorBy)}>
             <option value="speed">Speed</option>
             <option value="service">Service</option>
+            <option value="route">Route</option>
           </select>
         </label>
         <label className="pick speed">Each second shows
@@ -249,7 +250,9 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
       </p>
       <p>
         <b>Service</b> sorts buses by route number, as NJ TRANSIT numbers its routes: the 100s run to New York, and 1&ndash;99 are local routes
-        around Newark and Jersey City. With hundreds of routes, colors can&rsquo;t tell each one apart, so pick a route to see it alone.
+        around Newark and Jersey City; the rest are in gray. <b>Route</b> gives each route a shade of its service&rsquo;s color, so routes
+        that share a street look different. With hundreds of routes, colors can&rsquo;t name each one: hover over a bus to see its route, or
+        pick a route to see it alone.
       </p>
       <p>
         Where a bus loses GPS, as in the Lincoln Tunnel, it&rsquo;s drawn moving steadily from where it was last seen to where it turned up.
