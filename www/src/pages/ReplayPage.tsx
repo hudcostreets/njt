@@ -9,7 +9,7 @@ import type { Map as MaplibreMap } from 'maplibre-gl'
 import { ColorKey, ReplayMap } from '../components/ReplayMap'
 import { canMakeVideos, VideoButton, VideoMaker } from '../components/DownloadVideo'
 import { Timeline } from '../components/Timeline'
-import { countyView } from '../lib/countyView'
+import { replayView } from '../lib/countyView'
 import { hourQuery, useCoverage } from '../lib/data'
 import { clock, dayEnd, dayStart, decodeEt, encodeEt, etDay, longDay, shortDay } from '../lib/et'
 import { RATES, rateLabel, rateParam, stepRate } from '../lib/rates'
@@ -20,7 +20,7 @@ import { useMode } from '../lib/useMode'
 
 const { floor, max, min } = Math
 
-const viewParam = llzParam({ default: countyView() })
+const viewParam = llzParam({ default: replayView() })
 const timeParam = stringParam()
 const colorParam = enumParam('speed', COLOR_BYS)
 /** Trails cover about this long on screen, within what a track file holds before its hour (`LEAD_S`) */
