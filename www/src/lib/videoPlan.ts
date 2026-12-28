@@ -3,7 +3,7 @@ import { llzParam, type LLZ } from 'use-prms'
 import { dayEnd, encodeEt, etDay } from './et'
 import type { Mode } from './palette'
 import { nearestRate, rateParam } from './rates'
-import { BIN_S } from './replay'
+import { BIN_S, type ColorBy } from './replay'
 
 const { abs, ceil, exp, floor, log, log2, max, min, round } = Math
 
@@ -130,12 +130,13 @@ export function creditsParam(q: URLSearchParams): number | null {
   return seconds >= 0 ? seconds : null
 }
 
-export function movieUrl({ from, to, seconds, llz, route, mode, px, credits = null }: {
+export function movieUrl({ from, to, seconds, llz, route, colorBy = 'speed', mode, px, credits = null }: {
   from: number
   to: number
   seconds: number
   llz: LLZ
   route: string | null
+  colorBy?: ColorBy
   mode: Mode
   px: number
   /** How long the credits show (`CREDITS`); null, throughout */
@@ -154,6 +155,7 @@ export function movieUrl({ from, to, seconds, llz, route, mode, px, credits = nu
   const x = rateParam.encode(nearestRate((to - from) / 60 / seconds))
   if (x) params.set('x', x)
   if (route) params.set('r', route)
+  if (colorBy !== 'speed') params.set('c', colorBy)
   if (credits !== null) params.set('cr', `${credits}`)
   return `/replay?${params.toString().replace(/^mv=&/, 'mv&')}`
 }

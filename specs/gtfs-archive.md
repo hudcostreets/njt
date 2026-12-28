@@ -27,7 +27,11 @@ All three real-time feeds are `FULL_DATASET` snapshots from `pcsdata.njtransit.c
   - Each vehicle has lat/lon only: no bearing, speed or current stop.
   - Each has its own `timestamp`, about 14 s behind the header's.
   - Each has `trip_id`, `route_id` and `start_time`, and `occupancy_status` on about 98%.
-  - At midnight (Eastern) the feed can drop buses that are still on a trip: 210 of 275 vanished between 23:59:53 and 00:00:09 on the night of 2026-12-19, the only night checked so far.
+  - At midnight (Eastern) the feed often drops buses that are still on a trip, within one poll. In the raw snapshots (`wal/vehicles/`), between the last before 05:00:00 UTC and the first after it:
+    - Nights of Dec 19, 20, 23, 24, 25 and 26: 210 of 275, 156 of 199, 113 of 286, 192 of 266, 141 of 193 and 196 of 262 vanished.
+    - Dec 21 and 22: 1 of 278 and 3 of 278.
+    - Of those that came back within 30 minutes (35 to 66 a night), none was on the trip it had before midnight: they reappear only on their next trip.
+    - `trip.start_date` is empty on every vehicle.
   - In the Lincoln Tunnel and some other places, a bus repeats its last position for up to several minutes, then leaps to where it really is.
 - **Trips:**
   - Each stop-time update has `arrival`/`departure` `{time, scheduled_time, delay}`.

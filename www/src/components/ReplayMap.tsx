@@ -8,7 +8,7 @@ import { createMap } from '../lib/basemap'
 import { focusToZoom } from '../lib/focusToZoom'
 import { PALETTES, type Mode, type Palette } from '../lib/palette'
 import { type PathTrain, sameTrain, trainWhere } from '../lib/path'
-import { PARKED, SPEEDS, type Hour } from '../lib/replay'
+import { type ColorBy, PARKED, SERVICES, serviceOf, SPEEDS, type Hour } from '../lib/replay'
 import { headsAt, replayLayers, type Heads } from 'tk-replay'
 
 const { max, min, round } = Math
@@ -34,7 +34,7 @@ function find(hour: Hour, t: number, vehicle: string, hold: number) {
 type Picked = { pinned: boolean } & ({ vehicle: string, train?: never } | { train: PathTrain, vehicle?: never })
 
 /** The moment `t` (epoch seconds) of `hour`: each bus as a dot, trailing where it's been, and any PATH trains */
-export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, llz, onMove, mode, palette, movie, pixelRatio, onFrame, keepFocus = false }: {
+export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, llz, onMove, mode, palette, colorBy = 'speed', movie, pixelRatio, onFrame, keepFocus = false }: {
   /** Null while loading */
   hour: Hour | null
   t: number
@@ -51,6 +51,8 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
   onMove: (llz: LLZ) => void
   mode: Mode
   palette: Palette
+  /** What the buses' colors show */
+  colorBy?: ColorBy
   /** No controls, and the canvases keep their pixels, for screenshots and videos */
   movie: boolean
   /** Canvas pixels per CSS pixel, for a video's size; the screen's by default */
@@ -114,18 +116,25 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
   useEffect(() => { focus.current?.hold(keepFocus) }, [keepFocus])
 
   const colors = useMemo(() => palette.speeds.map(rgb), [palette])
+  const serviceColors = useMemo(() => palette.routes.slice(0, SERVICES.length).map(rgb), [palette])
+  // Each track's kind of service
+  const services = useMemo(() => hour && Uint8Array.from(hour.routes, serviceOf), [hour])
+  // A point's color: by its speed, or its track's service
+  const colorOf = useCallback((track: number, point: number): Rgb =>
+    colorBy === 'service' && services ? serviceColors[services[track]] : colors[hour!.bins[point]],
+  [colorBy, services, serviceColors, colors, hour])
   // Each point's trail color, hiding other routes' when one is picked. The same array while nothing here changes, as
   // `replayLayers` rebuilds the trails' buffers for a new one
   const pathColors = useMemo(() => {
     if (!hour) return null
-    const { offsets, times, routes, bins } = hour
+    const { offsets, times, routes } = hour
     const color = new Uint8Array(4 * times.length)
     for (let i = 0; i < routes.length; i++) {
       const alpha = route === null || routes[i] === route ? 255 : 0
-      for (let k = offsets[i]; k < offsets[i + 1]; k++) color.set([...colors[bins[k]], alpha], 4 * k)
+      for (let k = offsets[i]; k < offsets[i + 1]; k++) color.set([...colorOf(i, k), alpha], 4 * k)
     }
     return color
-  }, [hour, route, colors])
+  }, [hour, route, colorOf])
 
   const pick = useCallback((info: PickingInfo, pinned: boolean): Picked | null => {
     if (info.index < 0) return null
@@ -157,7 +166,7 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
     const color = new Uint8Array(4 * at.count)
     for (let i = 0; i < at.count; i++) {
       const bin = hour.bins[at.vertices[i]]
-      color.set([...colors[bin], bin === PARKED ? 130 : 255], 4 * i)
+      color.set([...colorOf(at.paths[i], at.vertices[i]), bin === PARKED ? 130 : 255], 4 * i)
     }
     const zoomed = (map.current?.getZoom() ?? 11) - 10
     const radius = max(2.5, min(9, 3.4 + zoomed))
@@ -189,7 +198,7 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
         }),
       ],
     })
-  }, [hour, pathColors, t, trail, hold, route, trains, colors, palette, llz, movie, onHover, onClick])
+  }, [hour, pathColors, t, trail, hold, route, trains, colorOf, palette, llz, movie, onHover, onClick])
 
   // The picked bus's or train's card rides along with it
   const found = hour && picked?.vehicle !== undefined ? find(hour, t, picked.vehicle, hold) : null
@@ -233,11 +242,19 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
             <h3>Route {hour.routes[found.track]}</h3>
             {picked.pinned && <button type="button" className="close" aria-label="Close" onClick={() => setPicked(null)}>×</button>}
           </header>
-          <div className="big">
-            <i style={{ background: palette.speeds[bin] }} />
-            <b>{bin === PARKED ? 'Waiting' : bin < SPEEDS.length && `${round(hour.speeds[found.point])} mph`}</b>
-          </div>
-          <p>Bus {picked.vehicle}, on the {tripStart(hour.starts[found.track])} trip</p>
+          {colorBy === 'service'
+            ? <div className="big">
+              <i style={{ background: palette.routes[serviceOf(hour.routes[found.track])] }} />
+              <b>{SERVICES[serviceOf(hour.routes[found.track])].replace(/ \(.*/, '')}</b>
+            </div>
+            : <div className="big">
+              <i style={{ background: palette.speeds[bin] }} />
+              <b>{speedText(bin, hour.speeds[found.point])}</b>
+            </div>}
+          <p>
+            Bus {picked.vehicle}, on the {tripStart(hour.starts[found.track])} trip
+            {colorBy === 'service' && <>: {speedText(bin, hour.speeds[found.point]).toLowerCase()}</>}
+          </p>
           {picked.pinned && (
             <button type="button" className="more" onClick={() => onRoute(route === null ? hour.routes[found.track] : null)}>
               {route === null ? `Show only route ${hour.routes[found.track]}` : 'Show all routes'}
@@ -249,15 +266,18 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
   </>
 }
 
+const speedText = (bin: number, mph: number) => bin === PARKED ? 'Waiting' : bin < SPEEDS.length ? `${round(mph)} mph` : ''
+
 /** What the colors mean */
-export function SpeedKey({ palette }: { palette: Palette }) {
+export function ColorKey({ palette, colorBy = 'speed' }: { palette: Palette, colorBy?: ColorBy }) {
+  const [title, items] = colorBy === 'service'
+    ? ['Service', SERVICES.map((label, i) => [label, palette.routes[i]])]
+    : ['Bus speed', [...SPEEDS.map(s => s.label), 'Waiting'].map((label, i) => [label, palette.speeds[i]])]
   return (
     <div className="map-key">
-      <b>Bus speed</b>
+      <b>{title}</b>
       <ul>
-        {[...SPEEDS.map(s => s.label), 'Waiting'].map((label, i) => (
-          <li key={label}><i className="swatch" style={{ background: palette.speeds[i] }} />{label}</li>
-        ))}
+        {items.map(([label, color]) => <li key={label}><i className="swatch" style={{ background: color }} />{label}</li>)}
       </ul>
     </div>
   )

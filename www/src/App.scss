@@ -633,14 +633,29 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
 .timeline {
   flex: 1;
   min-width: 0;
-  .track { position: relative; height: 48px; &:has(:focus-visible) { outline: 2px solid var(--link); outline-offset: 2px; } }
+  // Its pointer events are its own (`Timeline`): a swipe up or down scrolls the page
+  .track { position: relative; height: 48px; touch-action: pan-y; cursor: pointer; &:has(:focus-visible) { outline: 2px solid var(--link); outline-offset: 2px; } }
   svg { display: block; width: 100%; height: 100%; }
   path { fill: var(--toggle-active-bg); opacity: .65; }
   line { vector-effect: non-scaling-stroke; }
   .tick { stroke: var(--toggle-border); stroke-width: 1; }
   .playhead { stroke: var(--text); stroke-width: 3; }
-  // Invisible, over the drawing
-  input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  // A time previewed by hovering
+  .hover { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 3 3; opacity: .7; }
+  .hover-time {
+    position: absolute;
+    bottom: calc(100% + 2px);
+    transform: translateX(-50%);
+    padding: 0 0.35rem;
+    border-radius: 4px;
+    font-size: 0.75rem;
+    white-space: nowrap;
+    color: var(--text);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    pointer-events: none;
+  }
+  // Invisible, over the drawing, for the keyboard
+  input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
   .hours { position: relative; height: 1.2rem; font-size: 0.75rem; color: var(--text-muted); span { position: absolute; transform: translateX(-50%); white-space: nowrap; } }
 }
 .swatch { flex: none; width: 14px; height: 14px; border-radius: 50%; }
@@ -688,9 +703,8 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
 }
 @media (max-width: 640px) {
   .pick { flex: 1; }
-  // Day and route side by side, the speed under them
-  #replay .map-controls > .pick { grid-column: auto; }
-  #replay .map-controls > .speed { grid-column: span 2; }
+  // Day and route side by side; the colors and the speed under them, the speed wider
+  #replay .map-controls { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); > .pick { grid-column: auto; } }
   .timeline .hours span:nth-child(even) { display: none; }
 }
 

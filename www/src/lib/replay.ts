@@ -1,7 +1,7 @@
 /** Playing back an hour of bus movement (`../../../workers/lib/tracks.ts`): where each bus is, and how fast it's going */
 import { meters, type DecodedTracks } from '../../../workers/lib/tracks'
 
-const { max, min } = Math
+const { max, min, round } = Math
 
 /** Slowest first; mph */
 export const SPEEDS = [
@@ -77,6 +77,34 @@ export interface TracksIndex {
 
 export const HOUR_S = 3600
 export const BIN_S = 300
+
+/** What the buses' colors show: their speed, or their kind of service (`SERVICES`) */
+export type ColorBy = 'speed' | 'service'
+export const COLOR_BYS: readonly ColorBy[] = ['speed', 'service']
+
+/**
+ * Kinds of service, as NJ TRANSIT numbers its routes: the 100s run to New York, 1–99 are local routes around Newark and
+ * Jersey City (with Newark's GO buses), and the rest serve other parts of the state. Three, as more colors than that
+ * can't all be told apart on a map (`palette.routes`, the first three)
+ */
+export const SERVICES = ['To New York (100s)', 'Local (1–99)', 'Other routes'] as const
+export function serviceOf(route: string): number {
+  const m = route.match(/^(?:go)?(\d+)$/i)
+  if (!m) return 2
+  const n = Number(m[1])
+  return n >= 100 && n < 200 ? 0 : n < 100 ? 1 : 2
+}
+
+/** Where a hover or click on the timeline lands, by default: on the quarter hour */
+export const SNAP_S = 15 * 60
+/**
+ * The time `frac` of the way along a timeline from `start` to `end` (epoch seconds), snapped to the quarter hour, or with
+ * `exact` (holding Alt) to the minute; at most `end`'s last minute
+ */
+export function scrubTime(frac: number, start: number, end: number, exact = false): number {
+  const step = exact ? 60 : SNAP_S
+  return min(end - 60, start + round(max(0, min(1, frac)) * (end - start) / step) * step)
+}
 export const hourOf = (t: number): number => Math.floor(t / HOUR_S) * HOUR_S
 
 /** The counts, by the start of their five minutes */

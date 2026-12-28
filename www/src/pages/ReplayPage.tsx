@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { llzParam, stringParam, useUrlState } from 'use-prms'
+import { enumParam, llzParam, stringParam, useUrlState } from 'use-prms'
 import { useActions } from 'use-kbd'
 import { movieTimes, paintDom } from 'tk-movie'
 import { useMoviePage } from 'tk-movie/react'
 import { useMovieSeek, useReplayClock } from 'tk-replay'
 import type { Map as MaplibreMap } from 'maplibre-gl'
-import { ReplayMap, SpeedKey } from '../components/ReplayMap'
+import { ColorKey, ReplayMap } from '../components/ReplayMap'
 import { canMakeVideos, VideoButton, VideoMaker } from '../components/DownloadVideo'
 import { Timeline } from '../components/Timeline'
 import { countyView } from '../lib/countyView'
 import { hourQuery, useCoverage } from '../lib/data'
 import { clock, dayEnd, dayStart, decodeEt, encodeEt, etDay, longDay, shortDay } from '../lib/et'
 import { RATES, rateLabel, rateParam, stepRate } from '../lib/rates'
-import { BIN_S, defaultStart, HOUR_S, hourOf, nextCovered } from '../lib/replay'
+import { BIN_S, COLOR_BYS, defaultStart, HOUR_S, hourOf, nextCovered } from '../lib/replay'
 import { useSidewaysRange } from '../lib/sidewaysRange'
 import { creditsAlpha, creditsParam } from '../lib/videoPlan'
 import { useMode } from '../lib/useMode'
@@ -22,6 +22,7 @@ const { floor, max, min } = Math
 
 const viewParam = llzParam({ default: countyView() })
 const timeParam = stringParam()
+const colorParam = enumParam('speed', COLOR_BYS)
 /** Trails cover about this long on screen, within what a track file holds before its hour (`LEAD_S`) */
 const TRAIL_S = 1.5
 const trailFor = (rate: number) => max(60, min(300, rate * 60 * TRAIL_S))
@@ -62,8 +63,11 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   const [url, setUrl] = useUrlState('t', timeParam)
   const [rate, setRate] = useUrlState('x', rateParam)
   const [route, setRoute] = useUrlState('r', stringParam())
+  const [colorBy, setColorBy] = useUrlState('c', colorParam)
   const [llz, setLlz] = useUrlState('ll', viewParam, { debounce: 300 })
   const [playing, setPlaying] = useState(() => !url && !movie && !reducedMotion())
+  // A time previewed by hovering the timeline: shown instead of `t`, which waits, paused, until the pointer leaves
+  const [hoverT, setHoverT] = useState<number | null>(null)
 
   // The hour that's loaded, which the clock and movie mode wait for: set from the hour's query below, which needs the
   // clock's `t`. A ref, read when they ask
@@ -73,12 +77,14 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   const ready = useCallback((t: number) => loaded.current === hourOf(t) || nextCovered(covered, t) !== t, [covered])
   const next = useCallback((t: number) => nextCovered(covered, t), [covered])
   const [t, setT] = useReplayClock({
-    start: (url ? decodeEt(url) : null) ?? start, rate: rate * 60, playing, ready, next,
+    start: (url ? decodeEt(url) : null) ?? start, rate: rate * 60, playing: playing && hoverT === null, ready, next,
     onEnd: () => setPlaying(false),
   })
 
-  const hour = hourOf(t)
-  const has = nextCovered(covered, t) === t
+  // What the map, clock and counts show
+  const shown = hoverT ?? t
+  const hour = hourOf(shown)
+  const has = nextCovered(covered, shown) === shown
   const { data, error } = useQuery({ ...hourQuery(hour), enabled: has })
   useEffect(() => { loaded.current = data ? hour : null })
   const client = useQueryClient()
@@ -113,7 +119,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     seek(next !== null && etDay(next) === day ? next : nextCovered(covered, dayStart(day))!)
   }
   const routes = useMemo(() => data && [...new Set(data.routes)].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })), [data])
-  const buses = covered.get(floor(t / BIN_S) * BIN_S)
+  const buses = covered.get(floor(shown / BIN_S) * BIN_S)
 
   useActions({
     'replay:play': { label: 'Play / pause', group: 'Replay', keywords: ['animation', 'stop', 'start'], defaultBindings: ['space', 'k'], handler: toggle },
@@ -122,6 +128,10 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     'replay:rate': { label: 'Change speed', group: 'Replay', keywords: ['fast', 'slow'], defaultBindings: ['x'], handler: () => setRate(rate === RATES.at(-1) ? RATES[0] : stepRate(rate, 1)) },
     'replay:faster': { label: 'Faster', group: 'Replay', keywords: ['speed'], defaultBindings: [']'], handler: () => setRate(stepRate(rate, 1)) },
     'replay:slower': { label: 'Slower', group: 'Replay', keywords: ['speed'], defaultBindings: ['['], handler: () => setRate(stepRate(rate, -1)) },
+    'replay:color': {
+      label: 'Color buses by speed or service', group: 'Replay', keywords: ['route', 'colour'], defaultBindings: ['c'],
+      handler: () => setColorBy(colorBy === 'speed' ? 'service' : 'speed'),
+    },
     'replay:all': { label: 'Show all routes', group: 'Replay', defaultBindings: [], handler: () => setRoute(undefined) },
     ...Object.fromEntries((routes ?? []).map(r => [`route:${r}`, {
       label: `Show only route ${r}`, group: 'Routes', keywords: ['bus', 'line'], handler: () => setRoute(r),
@@ -160,19 +170,19 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   } : null)
   const map = (
     <ReplayMap
-      hour={data ?? null} t={t} trail={trailFor(rate)} route={route ?? null} onRoute={r => setRoute(r ?? undefined)}
-      llz={llz} onMove={setLlz} mode={mode} palette={palette} movie={movie} pixelRatio={px} onFrame={movie ? onFrame : undefined}
+      hour={data ?? null} t={shown} trail={trailFor(rate)} route={route ?? null} onRoute={r => setRoute(r ?? undefined)}
+      llz={llz} onMove={setLlz} mode={mode} palette={palette} colorBy={colorBy} movie={movie} pixelRatio={px} onFrame={movie ? onFrame : undefined}
       keepFocus={framing}
     />
   )
   const now = (
     <div className="now">
-      <b>{clock(t)}</b>
-      <span>{shortDay(t)}</span>
+      <b>{clock(shown)}</b>
+      <span>{shortDay(shown)}</span>
       <span>{!has ? 'Nothing captured' : route ? `Route ${route}` : buses !== undefined && `${buses.toLocaleString()} buses statewide`}</span>
     </div>
   )
-  if (movie) return <div ref={movieRoot} className={credits === 0 ? 'movie no-credits' : 'movie'}>{map}{now}<SpeedKey palette={palette} /></div>
+  if (movie) return <div ref={movieRoot} className={credits === 0 ? 'movie no-credits' : 'movie'}>{map}{now}<ColorKey palette={palette} colorBy={colorBy} /></div>
   return <>
     <section id="replay">
       <h1>Live bus map</h1>
@@ -188,6 +198,12 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
             <option value="">All routes</option>
             {route && !routes?.includes(route) && <option value={route}>{route}</option>}
             {routes?.map(r => <option key={r} value={r}>{r}</option>)}
+          </select>
+        </label>
+        <label className="pick">Color by
+          <select value={colorBy} onChange={e => setColorBy(e.target.value as typeof colorBy)}>
+            <option value="speed">Speed</option>
+            <option value="service">Service</option>
           </select>
         </label>
         <label className="pick speed">Each second shows
@@ -209,16 +225,16 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
         <button type="button" className="play" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}>
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d={playing ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M8 5v14l11-7z'} /></svg>
         </button>
-        <Timeline covered={covered} start={from} end={to} t={t} onSeek={seek} />
+        <Timeline covered={covered} start={from} end={to} t={t} hover={hoverT} onSeek={seek} onHover={setHoverT} />
         {canMakeVideos && <VideoButton open={framing} onClick={() => { pause(); setFraming(f => !f) }} />}
       </div>
       {framing && frameBox && (
-        <VideoMaker box={frameBox} t={t} covered={covered} llz={llz} route={route ?? null} mode={mode} onRecord={pause} onClose={() => setFraming(false)}>
+        <VideoMaker box={frameBox} t={t} covered={covered} llz={llz} route={route ?? null} colorBy={colorBy} mode={mode} onRecord={pause} onClose={() => setFraming(false)}>
           {now}
-          <SpeedKey palette={palette} />
+          <ColorKey palette={palette} colorBy={colorBy} />
         </VideoMaker>
       )}
-      <SpeedKey palette={palette} />
+      <ColorKey palette={palette} colorBy={colorBy} />
     </section>
 
     <section id="about-replay" className="prose">
@@ -232,12 +248,23 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
         lights. <b>Waiting</b> means it moved less than about 130 feet in five minutes, as at the end of a route.
       </p>
       <p>
+        <b>Service</b> sorts buses by route number, as NJ TRANSIT numbers its routes: the 100s run to New York, and 1&ndash;99 are local routes
+        around Newark and Jersey City. With hundreds of routes, colors can&rsquo;t tell each one apart, so pick a route to see it alone.
+      </p>
+      <p>
         Where a bus loses GPS, as in the Lincoln Tunnel, it&rsquo;s drawn moving steadily from where it was last seen to where it turned up.
         If it was quiet for more than two and a half minutes, it disappears until it reports again.
       </p>
       <p>
-        Only buses that are signed on to a trip are in the feed. Jitneys and other private carriers aren&rsquo;t. At midnight the feed can drop
-        buses that are still finishing a trip: on the night of December 19, 210 of 275 vanished at once.
+        Only buses that are signed on to a trip are in the feed. Jitneys and other private carriers aren&rsquo;t. At midnight, NJ TRANSIT&rsquo;s
+        feed often drops buses partway through a trip, until they start their next one: on six of the first eight nights, most of the buses on
+        the road vanished from it at once (210 of 275 on the night of December 19).
+      </p>
+      <p>
+        <b>The data</b>: every report is in <a href="/files/wal/vehicles">Files</a>, exactly as NJ TRANSIT sent it (GTFS-realtime, about four a
+        minute), and the tracks this replay draws are there too, one file per hour (<a href="/files/derived/tracks/v1">derived/tracks</a>;{' '}
+        <a href="https://github.com/hudcostreets/njt/blob/main/workers/lib/tracks.ts">format</a>). <a href="/data">Data</a> lists what else
+        is here.
       </p>
     </section>
   </>

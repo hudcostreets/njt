@@ -5,7 +5,7 @@ import { clock, clockSeconds } from '../lib/et'
 import { type PathTrain, pathLines } from '../lib/path'
 import { headsAt, newest } from 'tk-replay'
 import { useMode } from '../lib/useMode'
-import { ReplayMap, SpeedKey } from './ReplayMap'
+import { ReplayMap, ColorKey } from './ReplayMap'
 
 /**
  * Seconds behind real time. A position takes up to about 45 to reach a browser: buses report every ~16 seconds, the
@@ -100,7 +100,7 @@ export function LiveBuses() {
         </div>
         {error && <p className="map-error" role="alert">Couldn&rsquo;t load the buses&rsquo; positions: {error.message}</p>}
       </div>
-      <SpeedKey palette={palette} />
+      <ColorKey palette={palette} />
       {trains && trains.length > 0 && <PathKey trains={trains} />}
     </section>
   )

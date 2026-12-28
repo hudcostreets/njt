@@ -24,11 +24,11 @@ describe('videoPlan', () => {
   })
 
   it('names the movie page’s frames, view and speed in its URL', () => {
-    const url = movieUrl({ from: at('261220T0800'), to: at('261220T0900'), seconds: 30, llz: { lat: 40.73, lng: -74.05, zoom: 13 }, route: '87', mode: 'dark', px: 1920 / 1072 })
+    const url = movieUrl({ from: at('261220T0800'), to: at('261220T0900'), seconds: 30, llz: { lat: 40.73, lng: -74.05, zoom: 13 }, route: '87', colorBy: 'service', mode: 'dark', px: 1920 / 1072 })
     expect(url.split(/[?&]/)).toEqual([
-      '/replay', 'mv', 'px=1.791045', 't=261220T0800', 'clip=261220T0800-261220T0900', 'mlen=30', 'cfps=30', 'll=40.7300-74.0500+13.00', 'T=d', 'x=2', 'r=87',
+      '/replay', 'mv', 'px=1.791045', 't=261220T0800', 'clip=261220T0800-261220T0900', 'mlen=30', 'cfps=30', 'll=40.7300-74.0500+13.00', 'T=d', 'x=2', 'r=87', 'c=service',
     ])
-    // 3 hours in 15 s is 12 minutes a second: the nearest speed is 10
+    // 3 hours in 15 s is 12 minutes a second: the nearest speed is 10. Colored by speed, the default, it says nothing of color
     expect(movieUrl({ from: at('261220T0800'), to: at('261220T1100'), seconds: 15, llz: { lat: 40.7, lng: -74, zoom: 11 }, route: null, mode: 'light', px: 2 }).split(/[?&]/).slice(-2))
       .toEqual(['T=l', 'x=10'])
   })

@@ -7,6 +7,7 @@ import { Toggle } from './Toggle'
 import { useClearOfSpeedDial } from '../lib/clearOfSpeedDial'
 import { clock, shortDay } from '../lib/et'
 import type { Mode } from '../lib/palette'
+import type { ColorBy } from '../lib/replay'
 import {
   clipEnd, clipStart, CREDITS, type Credits, type Dims, FPS, frameView, framing, LENGTHS, type Length, mb, movieUrl, nearestShape, RANGES, type Range,
   type Resolution, RESOLUTIONS, type Shape, SHAPES, videoBytes, videoName, videoSize,
@@ -90,13 +91,14 @@ const key = ({ width, height }: Dims) => `${width}x${height}`
  * movie-mode page draws each frame at the frame's size, so the video looks as the frame does, at any resolution; it
  * renders in a visible iframe (a hidden one's animation frames can stall), and `tk-movie`'s recorder encodes it.
  */
-export function VideoMaker({ box, t, covered, llz, route, mode, onRecord, onClose, children }: {
+export function VideoMaker({ box, t, covered, llz, route, colorBy, mode, onRecord, onClose, children }: {
   /** The map's frame, where the video's is drawn */
   box: HTMLElement
   t: number
   covered: Map<number, number>
   llz: LLZ
   route: string | null
+  colorBy: ColorBy
   mode: Mode
   /** E.g. pausing the page's own replay, which would compete with the recording for frames */
   onRecord?: () => void
@@ -169,7 +171,7 @@ export function VideoMaker({ box, t, covered, llz, route, mode, onRecord, onClos
     const controller = new AbortController()
     abort.current = controller
     const take: Take = {
-      src: movieUrl({ from, to, seconds, llz: frameView(llz, scale), route, mode, px: video.width / page.width, credits: CREDITS[options.credits].seconds }),
+      src: movieUrl({ from, to, seconds, llz: frameView(llz, scale), route, colorBy, mode, px: video.width / page.width, credits: CREDITS[options.credits].seconds }),
       page, video, name: videoName(from, to),
     }
     setPhase({ kind: 'recording', take, done: 0, total: 0 })
@@ -204,7 +206,7 @@ export function VideoMaker({ box, t, covered, llz, route, mode, onRecord, onClos
     } finally {
       if (abort.current === controller) abort.current = null
     }
-  }, [onRecord, from, to, seconds, llz, scale, route, mode, video, page, options.credits])
+  }, [onRecord, from, to, seconds, llz, scale, route, colorBy, mode, video, page, options.credits])
 
   const save = useCallback(async () => {
     if (phase.kind !== 'done') return
