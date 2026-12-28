@@ -1,7 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { HotkeysProvider, LookupModal, Omnibar, SequenceModal, ShortcutsModal, SpeedDial, type SpeedDialAction } from 'use-kbd'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { PlotlyProvider } from 'pltly/react'
 import 'use-kbd/styles.css'
 import { AnchorTooltip, TitleTooltip } from 'tk-tooltip'
 import 'tk-tooltip/style.css'
@@ -47,24 +46,22 @@ const sdActions: SpeedDialAction[] = [
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <PlotlyProvider loader={() => import('plotly.js/lib/index-basic.js').then(m => m.default ?? m)} deferAutoMargin>
-        <HotkeysProvider config={{ storageKey: 'njt-data' }}>
-          <SiteActions page={page} />
-          {page !== 'files' && <SectionSpy page={page} />}
-          <div className="app">
-            <SiteHeader page={page} />
-            <main className={`page-${page}`}>
-              <Suspense fallback={<p className="loading" role="status">Loading…</p>}><PageBody /></Suspense>
-            </main>
-            <SiteFooter page={page} />
-          </div>
-          <Omnibar />
-          <SequenceModal />
-          <ShortcutsModal editable TooltipComponent={TitleTooltip} />
-          <LookupModal />
-          <SpeedDial actions={sdActions} chevronMode="badge" TooltipRenderer={AnchorTooltip} />
-        </HotkeysProvider>
-      </PlotlyProvider>
+      <HotkeysProvider config={{ storageKey: 'njt-data' }}>
+        <SiteActions page={page} />
+        {page !== 'files' && <SectionSpy page={page} />}
+        <div className="app">
+          <SiteHeader page={page} />
+          <main className={`page-${page}`}>
+            <Suspense fallback={<p className="loading" role="status">Loading…</p>}><PageBody /></Suspense>
+          </main>
+          <SiteFooter page={page} />
+        </div>
+        <Omnibar />
+        <SequenceModal />
+        <ShortcutsModal editable TooltipComponent={TitleTooltip} />
+        <LookupModal />
+        <SpeedDial actions={sdActions} chevronMode="badge" TooltipRenderer={AnchorTooltip} />
+      </HotkeysProvider>
     </QueryClientProvider>
   )
 }

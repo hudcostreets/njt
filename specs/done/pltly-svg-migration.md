@@ -55,3 +55,13 @@ Strict mode throws `UnsupportedFeatureError`, naming the attribute (e.g. `layout
 ## Aside (not part of this)
 
 `Volume` takes bar colors from `useMode()`'s palette and grid / font colors from pltly's `useTheme()`. With `system` mode and no `prefers-color-scheme` preference, `useMode` resolves dark (it tests for `light`) while `useTheme` resolves light (it tests for `dark`), so the two can disagree. This is unchanged by the move.
+
+## Done (2026-12-28)
+
+- `cc900bf`: pltly bumped to dist `bdb0777` on its own; `tsc` and the 68 unit tests passed with plotly still in.
+- Then the flip, as planned: `Volume` renders `<SvgBackend>` with `BarTrace[]` and `Layout` from `pltly/svg`, without the `themedLayout` spread or `plotRef`; `PlotlyProvider`, `src/plotly-basic.d.ts`, `src/lib/usePlotAreaWidth.ts`, `plotly.js`, `@types/plotly.js` and `@types/react-plotly.js` are gone. `.pds.json` (untracked) gained pltly's `github` and lost its `plotly.js` entry.
+- `tsc` passes with plotly.js uninstalled, and `pnpm build` emits no plotly chunk: the health page's chunk is 232 kB (88 kB gzipped).
+- Compared with production by serving both the same `/api/health` (via Playwright interception; `www/tmp/health-compare.mjs`): the real history (daily) and its last two days (hourly), at 1200 and 412 px, dark. The SVG text (ticks, y title, legend) and the unified hover rows match exactly in all four; the y title only sits elsewhere in the DOM. The light theme matches by eye.
+- One visible difference: hairline-thin "Service alerts" segments (e.g. Dec 27–28, about 0.01 GB of a 2 GB bar) show as faint lines in the SVG chart, where plotly drew nothing.
+- Legend hover fades the other feeds (0.3 opacity). Production showed no fade under Playwright's synthetic hover, so this couldn't be compared there.
+- No Vite config change was needed, but a running dev server has to be restarted (`--force`) after the bump: it kept the old pltly's `exports`, so `pltly/react/svg` failed to resolve.

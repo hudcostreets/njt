@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Layout, PlotData } from 'plotly.js'
-import { Plot, useBreakpoints, useContainerWidth, useTheme } from 'pltly/react'
-import { themedLayout } from 'pltly/plotly'
+import { useEffect, useMemo, useState } from 'react'
+import { SvgBackend, useBreakpoints, useContainerWidth, useTheme } from 'pltly/react/svg'
+import type { BarTrace, Layout } from 'pltly/svg'
 import { AnchorTooltip } from 'tk-tooltip'
 import { useHealth } from '../lib/data'
 import { captured, FEEDS, fmtBytes, fmtShare, hoursOf, type HealthPayload, type HourSummary } from '../lib/health'
@@ -142,24 +141,22 @@ function Volume({ data }: { data: HealthPayload }) {
   const { narrow } = useBreakpoints(width)
   const { theme } = useTheme()
   const { palette } = useMode()
-  const plotRef = useRef<HTMLDivElement>(null)
   const hours = useMemo(() => hoursOf(data.history), [data])
   const daily = hours.length > HOURLY_MAX
-  const traces = useMemo((): Partial<PlotData>[] => FEEDS.map(({ id, label }) => {
+  const traces = useMemo((): BarTrace[] => FEEDS.map(({ id, label }) => {
     const totals = new Map<string, number>()
     for (const { start, hour } of hours) {
       const x = daily ? dayKey(start) : `${dayKey(start)} ${hourOf(start).padStart(2, '0')}:00`
       totals.set(x, (totals.get(x) ?? 0) + hour.feeds[id].bytes / (daily ? 1e9 : 1e6))
     }
     return {
-      type: 'bar', name: label, x: [...totals.keys()], y: [...totals.values()],
+      type: 'bar' as const, name: label, x: [...totals.keys()], y: [...totals.values()],
       marker: { color: palette.feeds[id], line: { color: palette.surface, width: 1 } },
       hovertemplate: daily ? '%{y:.2f} GB' : '%{y:,.1f} MB',
     }
   }), [hours, daily, palette])
   if (!hours.length) return <p role="status">Nothing summarized yet.</p>
-  const layout: Partial<Layout> = {
-    ...themedLayout(theme),
+  const layout: Layout = {
     title: { text: '' },
     barmode: 'stack',
     bargap: .25,
@@ -174,7 +171,7 @@ function Volume({ data }: { data: HealthPayload }) {
   return (
     <div ref={ref}>
       <p className="chart-subtitle">{daily ? 'Gigabytes per day' : 'Megabytes per hour'}, uncompressed: {fmtBytes(total)} over the days shown</p>
-      <div ref={plotRef}><Plot data={traces} layout={layout} style={{ height: narrow ? 300 : 360 }} /></div>
+      <SvgBackend data={traces} layout={layout} style={{ height: narrow ? 300 : 360 }} />
     </div>
   )
 }
