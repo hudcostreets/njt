@@ -182,7 +182,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
       <span>{!has ? 'Nothing captured' : route ? `Route ${route}` : buses !== undefined && `${buses.toLocaleString()} buses statewide`}</span>
     </div>
   )
-  if (movie) return <div ref={movieRoot} className={credits === 0 ? 'movie no-credits' : 'movie'}>{map}{now}<ColorKey palette={palette} colorBy={colorBy} /></div>
+  if (movie) return <div ref={movieRoot} className={credits === 0 ? 'movie no-credits' : 'movie'}>{map}{now}<ColorKey palette={palette} mode={mode} colorBy={colorBy} /></div>
   return <>
     <section id="replay">
       <h1>Every bus, replayed</h1>
@@ -232,10 +232,10 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
       {framing && frameBox && (
         <VideoMaker box={frameBox} t={t} covered={covered} llz={llz} route={route ?? null} colorBy={colorBy} mode={mode} onRecord={pause} onClose={() => setFraming(false)}>
           {now}
-          <ColorKey palette={palette} colorBy={colorBy} />
+          <ColorKey palette={palette} mode={mode} colorBy={colorBy} />
         </VideoMaker>
       )}
-      <ColorKey palette={palette} colorBy={colorBy} />
+      <ColorKey palette={palette} mode={mode} colorBy={colorBy} />
     </section>
 
     <section id="about-replay" className="prose">
@@ -250,9 +250,11 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
       </p>
       <p>
         <b>Service</b> sorts buses by route number, as NJ TRANSIT numbers its routes: the 100s run to New York, and 1&ndash;99 are local routes
-        around Newark and Jersey City; the rest are in gray. <b>Route</b> gives each route a shade of its service&rsquo;s color, so routes
-        that share a street look different. With hundreds of routes, colors can&rsquo;t name each one: hover over a bus to see its route, or
-        pick a route to see it alone.
+        around Newark and Jersey City; the rest are in gray. <b>Route</b> goes around the whole color wheel: each series of route numbers
+        (the 400s around Philadelphia, the 700s in Bergen and Passaic counties, &hellip;) gets an arc of it, and each route a hue in its
+        series&rsquo; arc, so routes that share a street look different. With hundreds of routes, colors can&rsquo;t name each one: hover over a
+        bus to see its route, tap or click it to make its route stand out, or pick a route to see it alone. Service&rsquo;s three colors are
+        the easier to tell apart with color blindness.
       </p>
       <p>
         Where a bus loses GPS, as in the Lincoln Tunnel, it&rsquo;s drawn moving steadily from where it was last seen to where it turned up.

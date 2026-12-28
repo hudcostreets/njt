@@ -8,15 +8,14 @@ import { createMap } from '../lib/basemap'
 import { focusToZoom } from '@rdub/deck-map'
 import { PALETTES, type Mode, type Palette } from '../lib/palette'
 import { type PathTrain, sameTrain, trainWhere } from '../lib/path'
-import { type ColorBy, PARKED, routeShade, SERVICES, serviceOf, SHADES, SPEEDS, type Hour } from '../lib/replay'
+import { type ColorBy, PARKED, SERVICES, serviceOf, SPEEDS, type Hour } from '../lib/replay'
+import { OTHER_SERIES, routeHue, SERIES, seriesHues, seriesOf } from '../lib/routeHues'
 import { headsAt, replayLayers, type Heads } from 'tk-replay'
 
 const { max, min, round } = Math
 
 type Rgb = [number, number, number]
 const rgb = (hex: string): Rgb => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) as Rgb
-/** The shade (`palette.services`) a kind of service is drawn in, by itself */
-const MID = 2
 
 /** `24:10:00` → `12:10 AM` */
 function tripStart(hms: string): string {
@@ -126,13 +125,18 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
   useEffect(() => { focus.current?.hold(keepFocus) }, [keepFocus])
 
   const colors = useMemo(() => palette.speeds.map(rgb), [palette])
-  // Each track's color when not by speed: its service's, or its route's shade of that, as `SERVICES * SHADES + shade`
-  const shades = useMemo(() => palette.services.flatMap(family => family.map(rgb)), [palette])
-  const tracks = useMemo(() => hour && Uint8Array.from(hour.routes, route => serviceOf(route) * SHADES + (colorBy === 'route' ? routeShade(route) : MID)), [hour, colorBy])
+  // Each track's color when not by speed: its service's, or its route's
+  const tracks = useMemo(() => {
+    if (!hour || colorBy === 'speed') return null
+    const byRoute = new Map<string, Rgb>()
+    return hour.routes.map(route => {
+      let color = byRoute.get(route)
+      if (!color) byRoute.set(route, color = rgb(routeColor(palette, mode, route, colorBy)))
+      return color
+    })
+  }, [hour, colorBy, palette, mode])
   // A point's color: by its speed, or its track's
-  const colorOf = useCallback((track: number, point: number): Rgb =>
-    colorBy !== 'speed' && tracks ? shades[tracks[track]] : colors[hour!.bins[point]],
-  [colorBy, tracks, shades, colors, hour])
+  const colorOf = useCallback((track: number, point: number): Rgb => tracks ? tracks[track] : colors[hour!.bins[point]], [tracks, colors, hour])
   // Each point's trail color: other routes' hidden when one is picked, or faded while one stands out. The same array
   // while nothing here changes, as `replayLayers` rebuilds the trails' buffers for a new one
   const pathColors = useMemo(() => {
@@ -256,8 +260,8 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
           </header>
           {colorBy !== 'speed'
             ? <div className="big">
-              <i style={{ background: routeColor(palette, hour.routes[found.track], colorBy) }} />
-              <b>{SERVICES[serviceOf(hour.routes[found.track])].replace(/ \(.*/, '')}</b>
+              <i style={{ background: routeColor(palette, mode, hour.routes[found.track], colorBy) }} />
+              <b>{kindOf(hour.routes[found.track], colorBy)}</b>
             </div>
             : <div className="big">
               <i style={{ background: palette.speeds[bin] }} />
@@ -281,11 +285,18 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
 const speedText = (bin: number, mph: number) => bin === PARKED ? 'Waiting' : bin < SPEEDS.length ? `${round(mph)} mph` : ''
 
 /** A route's color, by service or by route */
-const routeColor = (palette: Palette, route: string, colorBy: ColorBy) =>
-  palette.services[serviceOf(route)][colorBy === 'route' ? routeShade(route) : MID]
+const routeColor = (palette: Palette, mode: Mode, route: string, colorBy: ColorBy) =>
+  colorBy === 'route' ? routeHue(route, mode) : palette.services[serviceOf(route)]
+
+/** A route's kind, in its card: its service, or its series when colored by route */
+function kindOf(route: string, colorBy: ColorBy): string {
+  const series = seriesOf(route)
+  const label = colorBy === 'route' ? series === OTHER_SERIES ? 'Other routes' : SERIES[series].label : SERVICES[serviceOf(route)]
+  return label.replace(/ \(.*/, '')
+}
 
 /** What the colors mean */
-export function ColorKey({ palette, colorBy = 'speed' }: { palette: Palette, colorBy?: ColorBy }) {
+export function ColorKey({ palette, mode, colorBy = 'speed' }: { palette: Palette, mode: Mode, colorBy?: ColorBy }) {
   if (colorBy === 'speed') return (
     <div className="map-key">
       <b>Bus speed</b>
@@ -296,16 +307,22 @@ export function ColorKey({ palette, colorBy = 'speed' }: { palette: Palette, col
       </ul>
     </div>
   )
-  // By route, a family of shades for each service, darkest first
+  if (colorBy === 'service') return (
+    <div className="map-key">
+      <b>Service</b>
+      <ul>
+        {SERVICES.map((label, i) => <li key={label}><i className="swatch" style={{ background: palette.services[i] }} />{label}</li>)}
+      </ul>
+    </div>
+  )
+  // By route: each series' arc of hues
   return (
     <div className="map-key">
-      <b>{colorBy === 'route' ? 'Route' : 'Service'}</b>
+      <b>Route</b>
       <ul>
-        {SERVICES.map((label, i) => (
+        {[...SERIES.map(s => s.label), 'Other routes'].map((label, i) => (
           <li key={label}>
-            {colorBy === 'route'
-              ? <span className="shades">{palette.services[i].map(color => <i key={color} className="swatch" style={{ background: color }} />)}</span>
-              : <i className="swatch" style={{ background: palette.services[i][MID] }} />}
+            <span className="shades">{seriesHues(i, mode).map(color => <i key={color} className="swatch" style={{ background: color }} />)}</span>
             {label}
           </li>
         ))}

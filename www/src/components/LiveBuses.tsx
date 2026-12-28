@@ -100,7 +100,7 @@ export function LiveBuses() {
         </div>
         {error && <p className="map-error" role="alert">Couldn&rsquo;t load the buses&rsquo; positions: {error.message}</p>}
       </div>
-      <ColorKey palette={palette} />
+      <ColorKey palette={palette} mode={mode} />
       {trains && trains.length > 0 && <PathKey trains={trains} />}
     </section>
   )

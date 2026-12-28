@@ -78,14 +78,14 @@ export interface TracksIndex {
 export const HOUR_S = 3600
 export const BIN_S = 300
 
-/** What the buses' colors show: their speed, their kind of service (`SERVICES`), or their route, as a shade of its service's color */
+/** What the buses' colors show: their speed, their kind of service (`SERVICES`), or their route (`routeHues.ts`) */
 export type ColorBy = 'speed' | 'service' | 'route'
 export const COLOR_BYS: readonly ColorBy[] = ['speed', 'service', 'route']
 
 /**
  * Kinds of service, as NJ TRANSIT numbers its routes: the 100s run to New York, 1–99 are local routes around Newark and
  * Jersey City (with Newark's GO buses), and the rest serve other parts of the state. Three, as more hues than that can't
- * all be told apart on a map (`palette.services`)
+ * all be told apart on a map (`palette.services`); `routeHues.ts`' `SERIES` splits them finer
  */
 export const SERVICES = ['To New York (100s)', 'Local (1–99)', 'Other routes'] as const
 export function serviceOf(route: string): number {
@@ -93,18 +93,6 @@ export function serviceOf(route: string): number {
   if (!m) return 2
   const n = Number(m[1])
   return n >= 100 && n < 200 ? 0 : n < 100 ? 1 : 2
-}
-
-/** Shades per kind of service (`palette.services`) */
-export const SHADES = 4
-/**
- * A route's shade of its service's color: by route number, so it's the same every day, and in an order that puts the
- * most different shades on neighboring numbers, which often share streets (84, 85, 86 on Bergenline Avenue)
- */
-export function routeShade(route: string): number {
-  const m = route.match(/\d+/)
-  const n = m ? Number(m[0]) : [...route].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_003, 0)
-  return [0, 2, 1, 3][n % SHADES]
 }
 
 /** Where a hover or click on the timeline lands, by default: on the quarter hour */

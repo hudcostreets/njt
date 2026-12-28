@@ -34,11 +34,10 @@ export interface Palette {
   trunk: string
   trunkInk: string
   /**
-   * The replay's buses by route (`SERVICES`, `routeShade` in `replay.ts`): a family per kind of service (blues to New
-   * York, oranges local, grays for the rest) of four shades, darkest first. Checked with the dataviz skill's validator:
-   * every pair across families at least ΔE 9 for protan and deutan vision and 15 for normal; neighboring shades 7–8.5
+   * The replay's buses by kind of service (`SERVICES` in `replay.ts`): blue to New York, orange local, gray for the rest.
+   * Checked with the dataviz skill's validator: each pair at least ΔE 9 for protan and deutan vision and 15 for normal
    */
-  services: readonly [readonly string[], readonly string[], readonly string[]]
+  services: readonly [string, string, string]
 }
 
 export const PALETTES: Record<Mode, Palette> = {
@@ -60,11 +59,7 @@ export const PALETTES: Record<Mode, Palette> = {
     routeInk: ['#0b0b0b', '#0b0b0b', '#0b0b0b', '#0b0b0b', '#0b0b0b', '#ffffff', '#ffffff', '#0b0b0b'],
     trunk: '#5b6070',
     trunkInk: '#ffffff',
-    services: [
-      ['#00468c', '#005cb3', '#1773d5', '#378cf1'],
-      ['#a24103', '#c75002', '#e76620', '#ff8349'],
-      ['#747474', '#898989', '#9e9e9e', '#b4b4b4'],
-    ],
+    services: ['#1773d5', '#e76620', '#9e9e9e'],
   },
   dark: {
     surface: '#1a1a2e',
@@ -84,10 +79,6 @@ export const PALETTES: Record<Mode, Palette> = {
     routeInk: ['#0b0b0b', '#0b0b0b', '#0b0b0b', '#0b0b0b', '#0b0b0b', '#0b0b0b', '#0b0b0b', '#0b0b0b'],
     trunk: '#b4b8cc',
     trunkInk: '#0b0b0b',
-    services: [
-      ['#025daf', '#1374d3', '#348dee', '#5da7fe'],
-      ['#ac4403', '#d15303', '#ee6c2c', '#ff8e5d'],
-      ['#868686', '#9b9b9b', '#b1b1b1', '#c7c7c7'],
-    ],
+    services: ['#348dee', '#ee6c2c', '#b1b1b1'],
   },
 }
