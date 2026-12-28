@@ -70,8 +70,10 @@ export interface TracksIndex {
   hours: {
     /** Epoch seconds */
     start: number
-    /** Average buses on the road in each five minutes; null where nothing was captured */
+    /** Average buses on the road in each five minutes; null where nothing was captured, or not yet */
     buses: (number | null)[]
+    /** While the hour is still going: its newest positions' time, epoch seconds. Its file grows every five minutes. */
+    until?: number
   }[]
 }
 
@@ -110,6 +112,17 @@ export const hourOf = (t: number): number => Math.floor(t / HOUR_S) * HOUR_S
 /** The counts, by the start of their five minutes */
 export function coverage({ hours }: TracksIndex): Map<number, number> {
   return new Map(hours.flatMap(({ start, buses }) => buses.flatMap((n, i): [number, number][] => n === null ? [] : [[start + i * BIN_S, n]])))
+}
+
+/** Hours still going, by their start: when each one's file was last added to (`until`) */
+export const growing = ({ hours }: TracksIndex): Map<number, number> =>
+  new Map(hours.flatMap(({ start, until }): [number, number][] => until === undefined ? [] : [[start, until]]))
+
+/** The end of everything there is to replay, epoch seconds: the end of the newest five minutes; null for nothing */
+export function newestCovered(covered: Map<number, number>): number | null {
+  let last: number | null = null
+  for (const start of covered.keys()) last = start
+  return last === null ? null : last + BIN_S
 }
 
 /** `t`, or if nothing was captured then, when capture next resumes; null if it doesn't */

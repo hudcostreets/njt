@@ -2,24 +2,13 @@ import { type RefObject, useEffect, useRef, useState } from 'react'
 import { countyView } from '../lib/countyView'
 import { useLive, usePathTrains } from '../lib/data'
 import { clock, clockSeconds } from '../lib/et'
+import { HOLD_S, LAG_S, nowS, STALE_S, TRAIL_S } from '../lib/live'
 import { type PathTrain, pathLines } from '../lib/path'
 import { headsAt, newest } from 'tk-replay'
 import { useMode } from '../lib/useMode'
 import { ReplayMap, ColorKey } from './ReplayMap'
 
-/**
- * Seconds behind real time. A position takes up to about 45 to reach a browser: buses report every ~16 seconds, the
- * archive polls every 10, then the edge cache (5) and this page's refresh (10). Drawn any closer, buses would run past
- * their newest report.
- */
-const LAG_S = 60
-/** A bus that misses a report stays where it was this long, rather than vanishing */
-const HOLD_S = 60
-const TRAIL_S = 60
-/** With no report this recent, the feed has stopped, and the map says so */
-const STALE_S = 180
-
-const now = () => Date.now() / 1000
+const now = nowS
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function useOnScreen(ref: RefObject<HTMLElement | null>): boolean {

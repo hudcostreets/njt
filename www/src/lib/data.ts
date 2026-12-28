@@ -8,7 +8,7 @@ import type { Corridors } from './corridors'
 import { decodeTracks } from '../../../workers/lib/tracks'
 import type { HealthPayload } from './health'
 import { parsePathTrains, PATH_FROM, pathMoment, pathTrainsUrl } from './path'
-import { coverage, withSpeeds, type Hour, type TracksIndex } from './replay'
+import { coverage, growing, withSpeeds, type Hour, type TracksIndex } from './replay'
 import { jerseyCity, type StopProps } from './ridership'
 
 async function getJson<T>(url: string): Promise<T> {
@@ -25,8 +25,12 @@ export const useStops = () => useQuery({ queryKey: ['stops'], queryFn: async () 
 export const useBrt = () => useQuery({ queryKey: ['brt'], queryFn: () => getJson<Brt>(BRT_DATA), ...forever })
 export const useHealth = () => useQuery({ queryKey: ['health'], queryFn: () => getJson<HealthPayload>('/api/health'), refetchInterval: 60_000 })
 
+/** What there is to replay (`/api/tracks`), checked every minute, as the hour so far grows every five */
+const tracksIndex = { queryKey: ['tracks'], queryFn: () => getJson<TracksIndex>('/api/tracks'), refetchInterval: 60_000 }
 /** Average buses on the road, by five minutes, over everything there is to replay */
-export const useCoverage = () => useQuery({ queryKey: ['tracks'], queryFn: async () => coverage(await getJson<TracksIndex>('/api/tracks')), refetchInterval: 10 * 60_000 })
+export const useCoverage = () => useQuery({ ...tracksIndex, select: coverage })
+/** Hours still going (`growing`) */
+export const useGrowing = () => useQuery({ ...tracksIndex, select: growing })
 
 /** The last five minutes of bus movement (`/api/live`), refreshed as new positions arrive; only while `on` */
 export const useLive = (on: boolean) => useQuery({
@@ -41,11 +45,14 @@ export const useLive = (on: boolean) => useQuery({
   refetchInterval: 10_000,
 })
 
-/** The hour of bus movement starting at `start` (epoch seconds) */
-export const hourQuery = (start: number) => ({
-  queryKey: ['tracks', start],
+/**
+ * The hour of bus movement starting at `start` (epoch seconds); for an hour still going, as of `until` (`growing`), each
+ * version its own URL, so that no cache holds an older one
+ */
+export const hourQuery = (start: number, until?: number) => ({
+  queryKey: ['tracks', start, until ?? null],
   queryFn: async (): Promise<Hour> => {
-    const url = `/api/tracks/${new Date(start * 1000).toISOString().slice(0, 13).replace('T', '/')}`
+    const url = `/api/tracks/${new Date(start * 1000).toISOString().slice(0, 13).replace('T', '/')}${until === undefined ? '' : `?v=${until}`}`
     const res = await fetch(url)
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`)
     return withSpeeds(decodeTracks(new Uint8Array(await res.arrayBuffer())))
@@ -53,6 +60,8 @@ export const hourQuery = (start: number) => ({
   staleTime: Infinity,
   // A few MB each once decoded
   gcTime: 5 * 60_000,
+  // An hour so far's last version shows while its newest loads
+  placeholderData: (previous: Hour | undefined, query: { queryKey: readonly unknown[] } | undefined) => query?.queryKey[1] === start ? previous : undefined,
 })
 
 /** PATH's trains at `t` (epoch seconds), from pa.hccs.dev, a moment every `PATH_STEP_S`; only while `on` */

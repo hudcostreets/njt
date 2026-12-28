@@ -798,3 +798,32 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
 // use-kbd's SpeedDial, out of the way of controls that scroll under it (`lib/clearOfSpeedDial.ts`)
 .kbd-speed-dial { transition: opacity 0.15s, visibility 0.15s; }
 .speed-dial-tucked .kbd-speed-dial { opacity: 0; visibility: hidden; }
+
+// `/replay`'s clock: live, or a way there
+.now .clock-row { display: flex; align-items: center; gap: 0.6rem; }
+.live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.55rem;
+  border: 1px solid var(--toggle-border);
+  border-radius: 999px;
+  background: var(--toggle-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  pointer-events: auto;
+  cursor: pointer;
+  white-space: nowrap;
+  &::before { content: ''; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--text-muted); }
+  &.on {
+    cursor: default;
+    border-color: #e5484d;
+    &::before { background: #e5484d; animation: live-pulse 2s ease-in-out infinite; }
+  }
+}
+@keyframes live-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .live-chip.on::before { animation: none; } }

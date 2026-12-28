@@ -170,18 +170,23 @@ async function tracksIndex(bucket: R2Bucket, now = Date.now()): Promise<TracksIn
   const hours: TracksIndex['hours'] = []
   for (let cursor: string | undefined; ;) {
     const page = await bucket.list({ prefix: TRACKS_PREFIX, startAfter: tracksKey(now - REPLAY_DAYS * 86_400_000), include: ['customMetadata'], cursor })
-    hours.push(...page.objects.map(({ key, customMetadata }) => ({ start: parseTracksKey(key) / 1000, buses: JSON.parse(customMetadata!.buses) as (number | null)[] })))
+    hours.push(...page.objects.map(({ key, customMetadata }) => ({
+      start: parseTracksKey(key) / 1000,
+      buses: JSON.parse(customMetadata!.buses) as (number | null)[],
+      ...customMetadata!.until ? { until: Number(customMetadata!.until) } : {},
+    })))
     if (!page.truncated) return { hours }
     cursor = page.cursor
   }
 }
 
-/** Already gzipped in R2, so passed through as is */
+/** Already gzipped in R2, so passed through as is. An hour so far (`until`) is rebuilt every five minutes. */
 async function tracksFile(bucket: R2Bucket, key: string): Promise<Response> {
   const file = await bucket.get(key)
   if (!file) return new Response('Not found\n', { status: 404 })
+  const growing = file.customMetadata?.until !== undefined
   return new Response(file.body, {
-    headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', 'cache-control': 'public, max-age=86400', etag: file.httpEtag, ...ANY_SITE },
+    headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', 'cache-control': `public, max-age=${growing ? 60 : 86400}`, etag: file.httpEtag, ...ANY_SITE },
     encodeBody: 'manual',
   })
 }
@@ -393,7 +398,7 @@ export default {
       return cached(request, ctx, async () => Response.json(await healthPayload(env.BUCKET), { headers: { 'cache-control': 'public, max-age=30', ...ANY_SITE } }))
     }
     if (url.pathname === '/api/tracks') {
-      return cached(request, ctx, async () => Response.json(await tracksIndex(env.BUCKET), { headers: { 'cache-control': 'public, max-age=300', ...ANY_SITE } }))
+      return cached(request, ctx, async () => Response.json(await tracksIndex(env.BUCKET), { headers: { 'cache-control': 'public, max-age=60', ...ANY_SITE } }))
     }
     if (url.pathname === '/api/live') {
       // New snapshots arrive about every 15 seconds
