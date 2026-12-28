@@ -400,9 +400,10 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   > div { border-top: 2px solid var(--border); padding-top: 0.6rem; }
   p { margin: 0.2rem 0 0; }
 }
-// Coverage cells: the more an hour missed, the stronger the color
-:root { --riders: #5cb6ff; --l1: #c3e0fc; --l2: #5ba3f0; --l3: #2a65a8; --l4: #22304d; }
-@mixin light-levels { --riders: #1f6fd1; --l1: #123f73; --l2: #3b82d6; --l3: #8dbcec; --l4: #e3ecf6; }
+// Coverage cells: a quiet blue for a whole hour, then one warm hue, the stronger the more it missed (brighter on the
+// dark theme, deeper on the light), so that the order reads by lightness alone too
+:root { --riders: #5cb6ff; --l1: #ff8e60; --l2: #d24f36; --l3: #7d3827; --l4: #22304d; }
+@mixin light-levels { --riders: #1f6fd1; --l1: #ac1c0f; --l2: #e56c46; --l3: #f7c9b4; --l4: #e3ecf6; }
 [data-theme="light"] { @include light-levels; }
 @media (prefers-color-scheme: light) { [data-theme="system"] { @include light-levels; } }
 .coverage {
