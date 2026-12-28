@@ -32,8 +32,15 @@ function find(hour: Hour, t: number, vehicle: string, hold: number) {
   return { track: at.paths[i], point: at.vertices[i], position: [at.positions[2 * i], at.positions[2 * i + 1]] as [number, number] }
 }
 
-/** A hovered or clicked bus (by vehicle, as track numbers change each hour) or PATH train (as it was then) */
-type Picked = { pinned: boolean } & ({ vehicle: string, train?: never } | { train: PathTrain, vehicle?: never })
+/**
+ * A hovered or clicked bus (by vehicle, as track numbers change each hour, with its route) or PATH train (as it was
+ * then). A clicked bus's route stands out, the rest faded; "Show only" hides them
+ */
+type Picked = { pinned: boolean } & ({ vehicle: string, route: string, train?: never } | { train: PathTrain, vehicle?: never, route?: never })
+
+/** Alphas of the other routes' trails and buses while one stands out */
+const FADED_TRAIL = 24
+const FADED_BUS = 45
 
 /** The moment `t` (epoch seconds) of `hour`: each bus as a dot, trailing where it's been, and any PATH trains */
 export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, llz, onMove, mode, palette, colorBy = 'speed', movie, pixelRatio, onFrame, keepFocus = false }: {
@@ -74,6 +81,7 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
   const drawn = useRef<number | null>(null)
   const [focused, setFocused] = useState(false)
   const [picked, setPicked] = useState<Picked | null>(null)
+  const lit = picked?.pinned ? picked.route ?? null : null
 
   // Fixed when the map is made
   const withPath = useRef(trains !== undefined)
@@ -125,24 +133,25 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
   const colorOf = useCallback((track: number, point: number): Rgb =>
     colorBy !== 'speed' && tracks ? shades[tracks[track]] : colors[hour!.bins[point]],
   [colorBy, tracks, shades, colors, hour])
-  // Each point's trail color, hiding other routes' when one is picked. The same array while nothing here changes, as
-  // `replayLayers` rebuilds the trails' buffers for a new one
+  // Each point's trail color: other routes' hidden when one is picked, or faded while one stands out. The same array
+  // while nothing here changes, as `replayLayers` rebuilds the trails' buffers for a new one
   const pathColors = useMemo(() => {
     if (!hour) return null
     const { offsets, times, routes } = hour
     const color = new Uint8Array(4 * times.length)
     for (let i = 0; i < routes.length; i++) {
-      const alpha = route === null || routes[i] === route ? 255 : 0
+      const alpha = route !== null && routes[i] !== route ? 0 : lit !== null && routes[i] !== lit ? FADED_TRAIL : 255
       for (let k = offsets[i]; k < offsets[i + 1]; k++) color.set([...colorOf(i, k), alpha], 4 * k)
     }
     return color
-  }, [hour, route, colorOf])
+  }, [hour, route, lit, colorOf])
 
   const pick = useCallback((info: PickingInfo, pinned: boolean): Picked | null => {
     if (info.index < 0) return null
     if (info.layer?.id === 'path-trains') return { train: info.object as PathTrain, pinned }
     if (info.layer?.id !== 'buses' || !hour || !heads.current) return null
-    return { vehicle: hour.vehicles[heads.current.paths[info.index]], pinned }
+    const track = heads.current.paths[info.index]
+    return { vehicle: hour.vehicles[track], route: hour.routes[track], pinned }
   }, [hour])
   const onHover = useCallback((info: PickingInfo) => setPicked(p => p?.pinned ? p : pick(info, false)), [pick])
   const onClick = useCallback((info: PickingInfo) => setPicked(pick(info, true)), [pick])
@@ -167,12 +176,14 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
       const color = new Uint8Array(4 * at.count)
       for (let i = 0; i < at.count; i++) {
         const bin = hour.bins[at.vertices[i]]
-        color.set([...colorOf(at.paths[i], at.vertices[i]), bin === PARKED ? 130 : 255], 4 * i)
+        const faded = lit !== null && hour.routes[at.paths[i]] !== lit
+        color.set([...colorOf(at.paths[i], at.vertices[i]), faded ? (bin === PARKED ? FADED_BUS / 2 : FADED_BUS) : bin === PARKED ? 130 : 255], 4 * i)
       }
       return replayLayers({
         paths: hour, heads: at, t, trail, pathColors, headColors: color,
         width: max(2, min(7, 2.4 + zoomed * .8)), radius,
-        outline: { color: rgb(palette.surface), width: zoomed > 1 ? 1 : .5 },
+        // Faint while a route stands out, as the faded buses' rings would otherwise stay
+        outline: { color: [...rgb(palette.surface), lit === null ? 255 : FADED_BUS], width: zoomed > 1 ? 1 : .5 },
         pickable: !movie, ids: { trails: 'trails', heads: 'buses' },
       })
     })() : []
@@ -199,7 +210,7 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
         }),
       ],
     })
-  }, [hour, pathColors, t, trail, hold, route, trains, colorOf, palette, llz, movie, onHover, onClick])
+  }, [hour, pathColors, t, trail, hold, route, lit, trains, colorOf, palette, llz, movie, onHover, onClick])
 
   // The picked bus's or train's card rides along with it
   const found = hour && picked?.vehicle !== undefined ? find(hour, t, picked.vehicle, hold) : null
