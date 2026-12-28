@@ -15,16 +15,20 @@ import { hourQuery, useCoverage, useGrowing, useLive } from '../lib/data'
 import { clock, clockSeconds, dayEnd, dayStart, decodeEt, encodeEt, etDay, longDay, shortDay } from '../lib/et'
 import { CATCH_UP_S, HOLD_S, liveT, nowS, STALE_S, TRAIL_S as LIVE_TRAIL_S } from '../lib/live'
 import { RATES, rateLabel, rateParam, stepRate } from '../lib/rates'
-import { BIN_S, COLOR_BYS, defaultStart, HOUR_S, hourOf, newestCovered, nextCovered } from '../lib/replay'
+import { BIN_S, BUS_LOOKS, COLOR_BYS, defaultStart, HOUR_S, hourOf, newestCovered, nextCovered, TRAIL_LENGTHS, TRAIL_LOOKS } from '../lib/replay'
 import { useSidewaysRange } from '../lib/sidewaysRange'
 import { creditsAlpha, creditsParam } from '../lib/videoPlan'
 import { useMode } from '../lib/useMode'
+import { Tooltip } from 'tk-tooltip'
 
 const { floor, max, min } = Math
 
 const viewParam = llzParam({ default: replayView() })
 const timeParam = stringParam()
 const colorParam = enumParam('speed', COLOR_BYS)
+const busLookParam = enumParam('colored', BUS_LOOKS)
+const trailLookParam = enumParam('colored', TRAIL_LOOKS)
+const trailLengthParam = enumParam('auto', TRAIL_LENGTHS)
 /** Trails cover about this long on screen, within what a track file holds before its hour (`LEAD_S`) */
 const TRAIL_S = 1.5
 const trailFor = (rate: number) => max(60, min(300, rate * 60 * TRAIL_S))
@@ -105,6 +109,12 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   const [rate, setRate] = useUrlState('x', rateParam)
   const [route, setRoute] = useUrlState('r', stringParam())
   const [colorBy, setColorBy] = useUrlState('c', colorParam)
+  const [busLook, setBusLook] = useUrlState('b', busLookParam)
+  const [trailLook, setTrailLook] = useUrlState('tr', trailLookParam)
+  const [trailLength, setTrailLength] = useUrlState('tl', trailLengthParam)
+  // The buses' and trails' style, under the other controls: open if it isn't the default
+  const [styleOpen, setStyleOpen] = useState(() => busLook !== 'colored' || trailLook !== 'colored' || trailLength !== 'auto')
+  const mapStyle = useMemo(() => ({ colorBy, busLook, trailLook, trailLength }), [colorBy, busLook, trailLook, trailLength])
   const [llz, setLlz] = useUrlState('ll', viewParam, { debounce: 300 })
   // Live: the newest positions (`/api/live`), about a minute ago, as the home page shows them, rather than a replay.
   // Reached by playing past the newest replay data, or the chip; left by moving the replay anywhere. Paused, it holds.
@@ -254,8 +264,10 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   } : null)
   const map = (
     <ReplayMap
-      hour={data ?? null} t={shown} trail={showsLive ? LIVE_TRAIL_S : trailFor(rate)} hold={showsLive ? HOLD_S : 0} route={route ?? null} onRoute={r => setRoute(r ?? undefined)}
-      llz={llz} onMove={setLlz} mode={mode} palette={palette} colorBy={colorBy} movie={movie} pixelRatio={px} onFrame={movie ? onFrame : undefined}
+      hour={data ?? null} t={shown} trail={trailLength !== 'auto' ? 60 * Number(trailLength) : showsLive ? LIVE_TRAIL_S : trailFor(rate)}
+      hold={showsLive ? HOLD_S : 0} route={route ?? null} onRoute={r => setRoute(r ?? undefined)}
+      llz={llz} onMove={setLlz} mode={mode} palette={palette} colorBy={colorBy} busLook={busLook} trailLook={trailLook}
+      movie={movie} pixelRatio={px} onFrame={movie ? onFrame : undefined}
       keepFocus={framing}
     />
   )
@@ -291,13 +303,26 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
             {routes?.map(r => <option key={r} value={r}>{r}</option>)}
           </select>
         </label>
-        <label className="pick">Color by
-          <select value={colorBy} onChange={e => setColorBy(e.target.value as typeof colorBy)}>
-            <option value="speed">Speed</option>
-            <option value="service">Service</option>
-            <option value="route">Route</option>
-          </select>
-        </label>
+        <div className="pick color-by">
+          <label htmlFor="color-by">Color by</label>
+          <span>
+            <select id="color-by" value={colorBy} onChange={e => setColorBy(e.target.value as typeof colorBy)}>
+              <option value="speed">Speed</option>
+              <option value="service">Service</option>
+              <option value="route">Route</option>
+            </select>
+            <Tooltip content={styleOpen ? 'Hide bus and trail style' : 'Bus and trail style'}>
+              <button
+                type="button" className={styleOpen ? 'style-toggle open' : 'style-toggle'} aria-expanded={styleOpen} aria-controls="map-style"
+                aria-label="Bus and trail style" onClick={() => setStyleOpen(o => !o)}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+                  <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx={16} cy={6} r={2} /><circle cx={10} cy={12} r={2} /><circle cx={18} cy={18} r={2} />
+                </svg>
+              </button>
+            </Tooltip>
+          </span>
+        </div>
         <label className="pick speed">
           <span>Each second shows <output>{rateLabel(rate)}</output></span>
           <span>
@@ -308,6 +333,28 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
           </span>
         </label>
       </div>
+      {styleOpen && (
+        <div id="map-style" className="map-controls map-style">
+          <label className="pick">Buses
+            <select value={busLook} onChange={e => setBusLook(e.target.value as typeof busLook)}>
+              <option value="colored">Colored</option>
+              <option value="plain">{mode === 'dark' ? 'White' : 'Black'}</option>
+            </select>
+          </label>
+          <label className="pick">Trails
+            <select value={trailLook} onChange={e => setTrailLook(e.target.value as typeof trailLook)}>
+              <option value="colored">Colored</option>
+              <option value="gray">Gray</option>
+              <option value="off">None</option>
+            </select>
+          </label>
+          <label className="pick">Trail length
+            <select value={trailLength} onChange={e => setTrailLength(e.target.value as typeof trailLength)} disabled={trailLook === 'off'}>
+              {TRAIL_LENGTHS.map(l => <option key={l} value={l}>{l === 'auto' ? 'Auto' : `${l} min`}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
       <div ref={setFrameBox} className={framing ? 'replay-frame framing' : 'replay-frame'}>
         {map}
         {!framing && clockBox}
@@ -326,7 +373,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
         }} />}
       </div>
       {framing && frameBox && (
-        <VideoMaker box={frameBox} t={t} covered={covered} llz={llz} route={route ?? null} colorBy={colorBy} mode={mode} onRecord={pause} onClose={() => setFraming(false)}>
+        <VideoMaker box={frameBox} t={t} covered={covered} llz={llz} route={route ?? null} mapStyle={mapStyle} mode={mode} onRecord={pause} onClose={() => setFraming(false)}>
           {clockBox}
           <ColorKey palette={palette} mode={mode} colorBy={colorBy} />
         </VideoMaker>
@@ -347,11 +394,17 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
         lights. <b>Waiting</b> means it moved less than about 130 feet in five minutes, as at the end of a route.
       </p>
       <p>
+        Each bus trails a line over where it&rsquo;s been. A trail covers a fixed time, a second and a half of the replay unless you set its
+        length, so a bus on the highway leaves a long one and a bus in traffic a short one; colored by speed, a trail shows how fast the bus
+        went at each point. The button beside <b>Color by</b> can draw the buses plain, the trails gray or not at all, and set how long the
+        trails are. Hover over a bus or a trail to see its route alone in color; click it to keep it that way.
+      </p>
+      <p>
         <b>Service</b> sorts buses by route number, as NJ TRANSIT numbers its routes: the 100s run to New York, and 1&ndash;99 are local routes
         around Newark and Jersey City; the rest are in gray. <b>Route</b> goes around the whole color wheel: each series of route numbers
         (the 400s around Philadelphia, the 700s in Bergen and Passaic counties, &hellip;) gets an arc of it, and each route a hue in its
         series&rsquo; arc, so routes that share a street look different. With hundreds of routes, colors can&rsquo;t name each one: hover over a
-        bus to see its route, tap or click it to make its route stand out, or pick a route to see it alone. Service&rsquo;s three colors are
+        bus to see its route, tap or click it to keep its route standing out, or pick a route to see it alone. Service&rsquo;s three colors are
         the easier to tell apart with color blindness.
       </p>
       <p>

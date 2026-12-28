@@ -84,6 +84,30 @@ export const BIN_S = 300
 export type ColorBy = 'speed' | 'service' | 'route'
 export const COLOR_BYS: readonly ColorBy[] = ['speed', 'service', 'route']
 
+/** How the buses' dots are drawn: in `ColorBy`'s colors, or plain (white on a dark map, black on a light one) */
+export type BusLook = 'colored' | 'plain'
+export const BUS_LOOKS: readonly BusLook[] = ['colored', 'plain']
+
+/** How the buses' trails are drawn: in `ColorBy`'s colors, gray, or not at all */
+export type TrailLook = 'colored' | 'gray' | 'off'
+export const TRAIL_LOOKS: readonly TrailLook[] = ['colored', 'gray', 'off']
+
+/**
+ * How long trails are: `auto` scales with the replay's speed, so that they cover about a second and a half on screen;
+ * otherwise minutes, up to the five a track file holds before its hour (`LEAD_S`). A trail covers a fixed time, so a
+ * fast bus's is long and a slow one's short
+ */
+export const TRAIL_LENGTHS = ['auto', '1', '2', '3', '5'] as const
+export type TrailLength = typeof TRAIL_LENGTHS[number]
+
+/** How the replay draws its buses and trails (`c`, `b`, `tr` and `tl` in its URL) */
+export interface MapStyle {
+  colorBy: ColorBy
+  busLook: BusLook
+  trailLook: TrailLook
+  trailLength: TrailLength
+}
+
 /**
  * Kinds of service, as NJ TRANSIT numbers its routes: the 100s run to New York, 1–99 are local routes around Newark and
  * Jersey City (with Newark's GO buses), and the rest serve other parts of the state. Three, as more hues than that can't

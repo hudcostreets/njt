@@ -490,6 +490,24 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
     border-radius: 6px;
   }
 }
+// Color by's select, with the button for the buses' and trails' style beside it
+.color-by > span { display: flex; gap: 0.4rem; }
+.style-toggle {
+  display: grid;
+  place-items: center;
+  width: 3.1rem;
+  min-height: 3.1rem;
+  padding: 0;
+  color: var(--text-muted);
+  background: var(--toggle-bg);
+  border: 1px solid var(--toggle-border);
+  border-radius: 6px;
+  cursor: pointer;
+  svg { width: 1.35rem; height: 1.35rem; }
+  &:hover, &.open { color: var(--text); }
+  &.open { border-color: var(--link); }
+}
+.map-style select:disabled { opacity: .5; }
 // The speed: a slider over `lib/rates.ts`' stops, the one picked named in the label
 .speed {
   > span:last-child {
@@ -706,6 +724,7 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   .pick { flex: 1; }
   // Day and route side by side; the colors and the speed under them, the speed wider
   #replay .map-controls { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); > .pick { grid-column: auto; } }
+  #replay .map-style { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .timeline .hours span:nth-child(even) { display: none; }
 }
 

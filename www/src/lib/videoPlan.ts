@@ -3,7 +3,7 @@ import { llzParam, type LLZ } from 'use-prms'
 import { dayEnd, encodeEt, etDay } from './et'
 import type { Mode } from './palette'
 import { nearestRate, rateParam } from './rates'
-import { BIN_S, type ColorBy } from './replay'
+import { BIN_S, type MapStyle } from './replay'
 
 const { abs, ceil, exp, floor, log, log2, max, min, round } = Math
 
@@ -130,18 +130,17 @@ export function creditsParam(q: URLSearchParams): number | null {
   return seconds >= 0 ? seconds : null
 }
 
-export function movieUrl({ from, to, seconds, llz, route, colorBy = 'speed', mode, px, credits = null }: {
+export function movieUrl({ from, to, seconds, llz, route, colorBy = 'speed', busLook = 'colored', trailLook = 'colored', trailLength = 'auto', mode, px, credits = null }: {
   from: number
   to: number
   seconds: number
   llz: LLZ
   route: string | null
-  colorBy?: ColorBy
   mode: Mode
   px: number
   /** How long the credits show (`CREDITS`); null, throughout */
   credits?: number | null
-}): string {
+} & Partial<MapStyle>): string {
   const params = new URLSearchParams({
     mv: '',
     px: `${+px.toFixed(6)}`,
@@ -156,6 +155,9 @@ export function movieUrl({ from, to, seconds, llz, route, colorBy = 'speed', mod
   if (x) params.set('x', x)
   if (route) params.set('r', route)
   if (colorBy !== 'speed') params.set('c', colorBy)
+  if (busLook !== 'colored') params.set('b', busLook)
+  if (trailLook !== 'colored') params.set('tr', trailLook)
+  if (trailLength !== 'auto') params.set('tl', trailLength)
   if (credits !== null) params.set('cr', `${credits}`)
   return `/replay?${params.toString().replace(/^mv=&/, 'mv&')}`
 }

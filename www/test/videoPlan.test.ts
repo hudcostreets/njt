@@ -31,6 +31,11 @@ describe('videoPlan', () => {
     // 3 hours in 15 s is 12 minutes a second: the nearest speed is 10. Colored by speed, the default, it says nothing of color
     expect(movieUrl({ from: at('261220T0800'), to: at('261220T1100'), seconds: 15, llz: { lat: 40.7, lng: -74, zoom: 11 }, route: null, mode: 'light', px: 2 }).split(/[?&]/).slice(-2))
       .toEqual(['T=l', 'x=10'])
+    // The buses' and trails' style, past their defaults
+    expect(movieUrl({
+      from: at('261220T0800'), to: at('261220T0900'), seconds: 30, llz: { lat: 40.7, lng: -74, zoom: 11 }, route: null, mode: 'dark', px: 1,
+      colorBy: 'route', busLook: 'plain', trailLook: 'gray', trailLength: '2',
+    }).split(/[?&]/).slice(-5)).toEqual(['x=2', 'c=route', 'b=plain', 'tr=gray', 'tl=2'])
   })
 
   it('shows the credits for a video’s first 5 s, then fades them over a second; or throughout, or not at all', () => {
