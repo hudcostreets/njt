@@ -24,7 +24,7 @@ describe('videoPlan', () => {
   })
 
   it('names the movie page’s frames, view and speed in its URL', () => {
-    const url = movieUrl({ from: at('261220T0800'), to: at('261220T0900'), seconds: 30, llz: { lat: 40.73, lng: -74.05, zoom: 13 }, route: '87', colorBy: 'service', mode: 'dark', px: 1920 / 1072 })
+    const url = movieUrl({ from: at('261220T0800'), to: at('261220T0900'), seconds: 30, llz: { lat: 40.73, lng: -74.05, zoom: 13 }, route: '87', busColors: 'service', mode: 'dark', px: 1920 / 1072 })
     expect(url.split(/[?&]/)).toEqual([
       '/replay', 'mv', 'px=1.791045', 't=261220T0800', 'clip=261220T0800-261220T0900', 'mlen=30', 'cfps=30', 'll=40.7300-74.0500+13.00', 'T=d', 'x=2', 'r=87', 'c=service',
     ])
@@ -34,8 +34,8 @@ describe('videoPlan', () => {
     // The buses' and trails' style, past their defaults
     expect(movieUrl({
       from: at('261220T0800'), to: at('261220T0900'), seconds: 30, llz: { lat: 40.7, lng: -74, zoom: 11 }, route: null, mode: 'dark', px: 1,
-      colorBy: 'route', busLook: 'plain', trailLook: 'gray', trailLength: '2', trailSpan: 'time', trailFade: 'quick',
-    }).split(/[?&]/).slice(-7)).toEqual(['x=2', 'c=route', 'b=plain', 'tr=gray', 'tl=2', 'ts=time', 'tf=quick'])
+      busColors: 'plain', busShape: 'arrow', trailColors: 'speed', trailLength: '2', trailSpan: 'time', trailFade: 'quick',
+    }).split(/[?&]/).slice(-7)).toEqual(['x=2', 'c=plain', 'bs=arrow', 'tr=speed', 'tl=2', 'ts=time', 'tf=quick'])
   })
 
   it('shows the credits for a video’s first 5 s, then fades them over a second; or throughout, or not at all', () => {
@@ -87,5 +87,7 @@ describe('videoPlan', () => {
 
   it('names the file by its start and length', () => {
     expect([videoName(at('261220T0800'), at('261220T0900')), videoName(at('261220T2330'), at('261221T0000'))]).toEqual(['njt-replay-261220T0800-1h', 'njt-replay-261220T2330-30m'])
+    // Buses colored by route, rather than by speed, the default, in a different file from the same hour's by speed
+    expect(videoName(at('261220T0800'), at('261220T0900'), 'route')).toEqual('njt-replay-261220T0800-1h-route')
   })
 })

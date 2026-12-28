@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MapboxOverlay } from '@deck.gl/mapbox'
-import { ScatterplotLayer } from '@deck.gl/layers'
+import { IconLayer, ScatterplotLayer } from '@deck.gl/layers'
 import type { PickingInfo } from '@deck.gl/core'
 import type { Map as MaplibreMap } from 'maplibre-gl'
 import type { LLZ } from 'use-prms'
 import { createMap } from '../lib/basemap'
+import { busAtlas, BUS_ICONS, iconSize } from '../lib/busIcons'
+import { headings } from '../lib/headings'
 import { focusToZoom } from '@rdub/deck-map'
 import { PALETTES, type Mode, type Palette } from '../lib/palette'
 import { type PathTrain, sameTrain, trainWhere } from '../lib/path'
-import { type BusLook, type ColorBy, MAP_STYLE, PARKED, SERVICES, serviceOf, SPEEDS, type Hour, type TrailLook } from '../lib/replay'
+import { type BusColors, type BusShape, type ColorBy, keyed, MAP_STYLE, type MapStyle, PARKED, schemes, type TrailColors, SERVICES, serviceOf, SPEEDS, type Hour } from '../lib/replay'
 import { OTHER_SERIES, routeHue, SERIES, seriesHues, seriesOf } from '../lib/routeHues'
 import { headsAt, type Heads } from 'tk-replay'
 import { FADES, someTrails, trailsAt, type TrailFade, type Trails, type TrailSpan } from '../lib/trails'
@@ -67,6 +69,19 @@ function paint(trails: Trails, colorOf: (track: number, point: number) => Rgb, u
   return colors
 }
 
+/** A point's color by `colorBy`: by its speed, or its track's service or route; null for none */
+function colorer(hour: Hour | null, colorBy: ColorBy | null, palette: Palette, mode: Mode, speeds: Rgb[]): ((track: number, point: number) => Rgb) | null {
+  if (!hour || !colorBy) return null
+  if (colorBy === 'speed') return (_, point) => speeds[hour.bins[point]]
+  const byRoute = new Map<string, Rgb>()
+  const tracks = hour.routes.map(route => {
+    let color = byRoute.get(route)
+    if (!color) byRoute.set(route, color = rgb(routeColor(palette, mode, route, colorBy)))
+    return color
+  })
+  return track => tracks[track]
+}
+
 /** deck.gl's binary `PathLayer` data for `trails`, with each one's track, for picking */
 const pathData = (trails: Trails, colors: Uint8Array) => ({
   length: trails.tracks.length,
@@ -79,7 +94,7 @@ const pathData = (trails: Trails, colors: Uint8Array) => ({
 })
 
 /** The moment `t` (epoch seconds) of `hour`: each bus as a dot, trailing where it's been, and any PATH trains */
-export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, llz, onMove, mode, palette, colorBy = MAP_STYLE.colorBy, busLook = MAP_STYLE.busLook, trailLook = MAP_STYLE.trailLook, trailSpan = MAP_STYLE.trailSpan, trailFade = MAP_STYLE.trailFade, movie, pixelRatio, onFrame, keepFocus = false }: {
+export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, llz, onMove, mode, palette, busColors = MAP_STYLE.busColors, busShape = MAP_STYLE.busShape, trailColors = MAP_STYLE.trailColors, trailSpan = MAP_STYLE.trailSpan, trailFade = MAP_STYLE.trailFade, movie, pixelRatio, onFrame, onCredits, keepFocus = false }: {
   /** Null while loading */
   hour: Hour | null
   t: number
@@ -96,12 +111,12 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
   onMove: (llz: LLZ) => void
   mode: Mode
   palette: Palette
-  /** What the buses' colors show */
-  colorBy?: ColorBy
-  /** Buses in `colorBy`'s colors, or plain */
-  busLook?: BusLook
-  /** Trails in `colorBy`'s colors, gray, or none */
-  trailLook?: TrailLook
+  /** What the buses' colors show, or plain */
+  busColors?: BusColors
+  /** Dots, or pointing where they're heading */
+  busShape?: BusShape
+  /** What the trails' colors show: the buses', another's, gray, or no trails */
+  trailColors?: TrailColors
   /** What a trail's length measures: time, distance, or between */
   trailSpan?: TrailSpan
   /** How a trail fades along its length */
@@ -112,6 +127,8 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
   pixelRatio?: number | undefined
   /** After each draw: the moment drawn (null with no hour), for movie mode (`useMovieSeek`), and the map */
   onFrame?: (t: number | null, map: MaplibreMap) => void
+  /** The map's credits, as text, as they change: for movie mode, which shows them itself (`MovieFoot`) */
+  onCredits?: (text: string) => void
   /** Keep the map focused, so that a drag moves it even on a phone: e.g. while a video is framed on it */
   keepFocus?: boolean
 }) {
@@ -134,10 +151,10 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
 
   // Fixed when the map is made
   const withPath = useRef(trains !== undefined)
-  const latest = useRef({ llz, mode, onMove, onFrame, keepFocus })
+  const latest = useRef({ llz, mode, onMove, onFrame, onCredits, keepFocus })
   // Fixed when the map is made
   const ratio = useRef(pixelRatio)
-  useEffect(() => { latest.current = { llz, mode, onMove, onFrame, keepFocus } })
+  useEffect(() => { latest.current = { llz, mode, onMove, onFrame, onCredits, keepFocus } })
   const focus = useRef<ReturnType<typeof focusToZoom> | null>(null)
 
   useEffect(() => {
@@ -156,6 +173,13 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
     })
     map.current = created.map
     setMode.current = created.setMode
+    // After the credits control's own listeners, which update it
+    let credits = ''
+    const readCredits = () => {
+      const text = container.current?.querySelector('.maplibregl-ctrl-attrib-inner')?.textContent ?? ''
+      if (text !== credits) latest.current.onCredits?.(credits = text)
+    }
+    for (const event of ['styledata', 'sourcedata', 'idle'] as const) created.map.on(event, readCredits)
     const deck = new MapboxOverlay({ interleaved: false, useDevicePixels: ratio.current ?? true, layers: [], pickingRadius: 12, onAfterRender: () => latest.current.onFrame?.(drawn.current, created.map) })
     created.map.addControl(deck)
     // For checks that pick from the page (`pickObject`) in a dev build
@@ -176,22 +200,19 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
   useEffect(() => { setMode.current?.(mode) }, [mode])
   useEffect(() => { focus.current?.hold(keepFocus) }, [keepFocus])
 
-  const colors = useMemo(() => palette.speeds.map(rgb), [palette])
-  // Each track's color when not by speed: its service's, or its route's
-  const tracks = useMemo(() => {
-    if (!hour || colorBy === 'speed') return null
-    const byRoute = new Map<string, Rgb>()
-    return hour.routes.map(route => {
-      let color = byRoute.get(route)
-      if (!color) byRoute.set(route, color = rgb(routeColor(palette, mode, route, colorBy)))
-      return color
-    })
-  }, [hour, colorBy, palette, mode])
-  // A point's color: by its speed, or its track's
-  const colorOf = useCallback((track: number, point: number): Rgb => tracks ? tracks[track] : colors[hour!.bins[point]], [tracks, colors, hour])
+  // The buses' and trails' colors: a point's, by its speed, or its track's
+  const { bus, trail: trailBy } = schemes({ busColors, trailColors })
+  const speeds = useMemo(() => palette.speeds.map(rgb), [palette])
+  const busColorBy = useMemo(() => colorer(hour, bus, palette, mode, speeds), [hour, bus, palette, mode, speeds])
+  const trailColorBy = useMemo(
+    () => trailBy === bus ? busColorBy : colorer(hour, trailBy === 'gray' || trailBy === 'off' ? null : trailBy, palette, mode, speeds),
+    [trailBy, bus, busColorBy, hour, palette, mode, speeds],
+  )
   const ink = useMemo(() => rgb(palette.ink), [palette])
-  const trailColorOf = useMemo(() => trailLook === 'gray' ? () => ink : colorOf, [trailLook, ink, colorOf])
-  const busColorOf = useMemo(() => busLook === 'plain' ? () => PLAIN[mode] : colorOf, [busLook, mode, colorOf])
+  const busColorOf = useMemo(() => busColorBy ?? (() => PLAIN[mode]), [busColorBy, mode])
+  const trailColorOf = useMemo(() => trailColorBy ?? (() => ink), [trailColorBy, ink])
+  // What a bus's card shows beside its route: its kind (by service or route), or its speed
+  const cardBy: ColorBy = bus ?? (trailBy === 'gray' || trailBy === 'off' ? 'speed' : trailBy)
   const surface = useMemo(() => rgb(palette.surface), [palette])
 
   const pick = useCallback((info: PickingInfo): Picked | null => {
@@ -237,29 +258,62 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
       const ring = zoomed > 1 ? 1 : .5
       // The trails: every bus's, or with only one route shown, its buses'; and the spotlit route's, drawn again over them
       const fade = FADES[trailFade]
-      const trails = trailLook === 'off' ? null : trailsAt(hour, t, { seconds: trail, span: trailSpan, keep: route === null ? undefined : i => hour.routes[i] === route })
+      const trails = trailBy === 'off' ? null : trailsAt(hour, t, { seconds: trail, span: trailSpan, keep: route === null ? undefined : i => hour.routes[i] === route })
       const lit = trails && spot !== null ? someTrails(trails, i => hour.routes[i] === spot) : null
       const trailProps = { _pathType: 'open', positionFormat: 'XY', widthUnits: 'pixels', capRounded: true, jointRounded: true, parameters: TRAIL_DEPTH } as const
-      const dots = (id: string, positions: Float64Array, colors: Uint8Array, outline: number, pickable = false) => new ScatterplotLayer({
-        id,
-        data: { length: colors.length / 4, attributes: { getPosition: { value: positions, size: 2 }, getFillColor: { value: colors, size: 4, normalized: true } } } as never,
-        positionFormat: 'XY',
-        radiusUnits: 'pixels',
-        getRadius: radius,
-        stroked: true,
-        lineWidthUnits: 'pixels',
-        getLineWidth: ring,
-        getLineColor: [...surface, outline],
-        updateTriggers: { getLineColor: [surface.join(), outline] },
-        pickable,
-        parameters: OVER_TRAILS,
-      })
-      const litPositions = new Float64Array(2 * lits.length)
+      // Each bus: a dot, or an arrow pointing where it's heading (a dot if it isn't going anywhere), ringed in the
+      // background's color. An arrow's ring is a layer under it
+      const angles = busShape === 'arrow' ? headings(hour, at) : null
+      const marks = (id: string, which: number[] | null, colors: Uint8Array, outline: number, pickable = false) => {
+        const n = colors.length / 4
+        const positions = new Float64Array(2 * n)
+        for (let j = 0; j < n; j++) {
+          const i = which ? which[j] : j
+          positions[2 * j] = at.positions[2 * i]
+          positions[2 * j + 1] = at.positions[2 * i + 1]
+        }
+        const position = { getPosition: { value: positions, size: 2 } }
+        if (!angles) return [new ScatterplotLayer({
+          id,
+          data: { length: n, attributes: { ...position, getFillColor: { value: colors, size: 4, normalized: true } } } as never,
+          positionFormat: 'XY',
+          radiusUnits: 'pixels',
+          getRadius: radius,
+          stroked: true,
+          lineWidthUnits: 'pixels',
+          getLineWidth: ring,
+          getLineColor: [...surface, outline],
+          updateTriggers: { getLineColor: [surface.join(), outline] },
+          pickable,
+          parameters: OVER_TRAILS,
+        })]
+        const turned = new Float32Array(n)
+        const icons: ('dot' | 'arrow')[] = []
+        for (let j = 0; j < n; j++) {
+          const angle = angles[which ? which[j] : j]
+          const still = Number.isNaN(angle)
+          turned[j] = still ? 0 : angle
+          icons.push(still ? 'dot' : 'arrow')
+        }
+        const icon = (name: string, layer: string, color: object, pick: boolean) => new IconLayer({
+          id: layer,
+          data: { length: n, attributes: { ...position, getAngle: { value: turned, size: 1 }, ...color } } as never,
+          positionFormat: 'XY',
+          iconAtlas: busAtlas() as never,
+          iconMapping: BUS_ICONS,
+          getIcon: (_: unknown, { index }: { index: number }) => `${icons[index]}${name}`,
+          getSize: iconSize(radius),
+          sizeUnits: 'pixels',
+          pickable: pick,
+          parameters: OVER_TRAILS,
+        })
+        return [
+          icon('-ring', `${id}-rings`, { getColor: [...surface, outline] }, false),
+          icon('', id, { getColor: { value: colors, size: 4, normalized: true } }, pickable),
+        ]
+      }
       const litColors = new Uint8Array(4 * lits.length)
-      lits.forEach((i, j) => {
-        litPositions.set(at.positions.subarray(2 * i, 2 * i + 2), 2 * j)
-        litColors.set(color.subarray(4 * i, 4 * i + 4), 4 * j)
-      })
+      lits.forEach((i, j) => litColors.set(color.subarray(4 * i, 4 * i + 4), 4 * j))
       return [
         trails && new TrailLayer({
           ...trailProps,
@@ -274,10 +328,10 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
           data: pathData(lit, paint(lit, trailColorOf, surface, 1, fade)) as never,
           getWidth: min(12, width * LIT_WIDTH),
         }),
-        // A copy of the positions: `heads`' arrays are rewritten by the next `headsAt`, perhaps before deck draws this
+        // Copies of the positions: `heads`' arrays are rewritten by the next `headsAt`, perhaps before deck draws this
         // frame. Their rings are faint while a route is spotlit, as the faded buses' would otherwise stay
-        dots('buses', at.positions.slice(0, 2 * at.count), color, spot === null ? 255 : FADED_BUS, !movie),
-        lits.length > 0 && dots('lit-buses', litPositions, litColors, 255),
+        ...marks('buses', null, color, spot === null ? 255 : FADED_BUS, !movie),
+        ...lits.length > 0 ? marks('lit-buses', lits, litColors, 255) : [],
       ]
     })() : []
     drawn.current = hour ? t : null
@@ -304,7 +358,7 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
         }),
       ],
     })
-  }, [hour, t, trail, trailSpan, trailFade, trailLook, trailColorOf, surface, spot, hold, route, trains, busColorOf, palette, llz, movie, onHover, onClick])
+  }, [hour, t, trail, trailSpan, trailFade, trailBy, trailColorOf, surface, spot, hold, route, trains, busColorOf, busShape, palette, llz, movie, onHover, onClick])
 
   // The picked bus's or train's card rides along with it
   const found = hour && picked?.vehicle !== undefined ? find(hour, t, picked.vehicle, hold) : null
@@ -352,10 +406,10 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
             <h3>Route {hour.routes[found.track]}</h3>
             {cardPinned && <button type="button" className="close" aria-label="Close" onClick={() => { setPinned(null); setHovered(null) }}>×</button>}
           </header>
-          {colorBy !== 'speed'
+          {cardBy !== 'speed'
             ? <div className="big">
-              <i style={{ background: routeColor(palette, mode, hour.routes[found.track], colorBy) }} />
-              <b>{kindOf(hour.routes[found.track], colorBy)}</b>
+              <i style={{ background: routeColor(palette, mode, hour.routes[found.track], cardBy) }} />
+              <b>{kindOf(hour.routes[found.track], cardBy)}</b>
             </div>
             : <div className="big">
               <i style={{ background: palette.speeds[bin] }} />
@@ -363,7 +417,7 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
             </div>}
           <p>
             Bus {picked.vehicle}, on the {tripStart(hour.starts[found.track])} trip
-            {colorBy !== 'speed' && <>: {speedText(bin, hour.speeds[found.point]).toLowerCase()}</>}
+            {cardBy !== 'speed' && <>: {speedText(bin, hour.speeds[found.point]).toLowerCase()}</>}
           </p>
           {cardPinned && (
             <button type="button" className="more" onClick={() => onRoute(route === null ? hour.routes[found.track] : null)}>
@@ -389,11 +443,31 @@ function kindOf(route: string, colorBy: ColorBy): string {
   return label.replace(/ \(.*/, '')
 }
 
-/** What the colors mean */
-export function ColorKey({ palette, mode, colorBy = 'speed' }: { palette: Palette, mode: Mode, colorBy?: ColorBy }) {
+/** A key's title, for what it colors: buses and trails alike, or one of them */
+const TITLES: Record<ColorBy, string> = { speed: 'Speed', service: 'Service', route: 'Route' }
+const titleOf = (colorBy: ColorBy, of: 'buses' | 'trails' | null) =>
+  of ? `${of === 'buses' ? 'Buses' : 'Trails'}: ${TITLES[colorBy].toLowerCase()}` : colorBy === 'speed' ? 'Bus speed' : TITLES[colorBy]
+
+/**
+ * What the colors mean: the buses', and the trails' if they're colored by something else (`keyed`). By service or
+ * route, only those of `routes`, when given: those in view
+ */
+export function ColorKeys({ style, routes, ...props }: { style: Pick<MapStyle, 'busColors' | 'trailColors'>, palette: Palette, mode: Mode, routes?: ReadonlySet<string> | null }) {
+  return <>{keyed(style).map(({ colorBy, of }) => <ColorKey key={colorBy} {...props} colorBy={colorBy} of={of} routes={routes} />)}</>
+}
+
+/** What `colorBy`'s colors mean */
+export function ColorKey({ palette, mode, colorBy = 'speed', of = null, routes = null }: {
+  palette: Palette
+  mode: Mode
+  colorBy?: ColorBy
+  of?: 'buses' | 'trails' | null
+  routes?: ReadonlySet<string> | null
+}) {
+  const title = <b>{titleOf(colorBy, of)}</b>
   if (colorBy === 'speed') return (
     <div className="map-key">
-      <b>Bus speed</b>
+      {title}
       <ul>
         {[...SPEEDS.map(s => s.label), 'Waiting'].map((label, i) => (
           <li key={label}><i className="swatch" style={{ background: palette.speeds[i] }} />{label}</li>
@@ -401,25 +475,26 @@ export function ColorKey({ palette, mode, colorBy = 'speed' }: { palette: Palett
       </ul>
     </div>
   )
+  const shown = routes && new Set([...routes].map(colorBy === 'service' ? serviceOf : seriesOf))
   if (colorBy === 'service') return (
     <div className="map-key">
-      <b>Service</b>
+      {title}
       <ul>
-        {SERVICES.map((label, i) => <li key={label}><i className="swatch" style={{ background: palette.services[i] }} />{label}</li>)}
+        {SERVICES.map((label, i) => !shown || shown.has(i) ? <li key={label}><i className="swatch" style={{ background: palette.services[i] }} />{label}</li> : null)}
       </ul>
     </div>
   )
-  // By route: each series' arc of hues
+  // By route: each series' arc of hues, as one chip
   return (
     <div className="map-key">
-      <b>Route</b>
+      {title}
       <ul>
-        {[...SERIES.map(s => s.label), 'Other routes'].map((label, i) => (
+        {[...SERIES.map(s => s.key), 'Other'].map((label, i) => !shown || shown.has(i) ? (
           <li key={label}>
-            <span className="shades">{seriesHues(i, mode).map(color => <i key={color} className="swatch" style={{ background: color }} />)}</span>
+            <i className="swatch arc" style={{ background: `linear-gradient(to right, ${seriesHues(i, mode).join(', ')})` }} />
             {label}
           </li>
-        ))}
+        ) : null)}
       </ul>
     </div>
   )

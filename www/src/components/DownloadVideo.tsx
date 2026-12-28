@@ -5,6 +5,7 @@ import type { MoviePage } from 'tk-movie'
 import { Tooltip } from 'tk-tooltip'
 import { Toggle } from './Toggle'
 import { useClearOfSpeedDial } from '../lib/clearOfSpeedDial'
+import { useSize } from '../lib/useSize'
 import { clock, shortDay } from '../lib/et'
 import type { Mode } from '../lib/palette'
 import type { MapStyle } from '../lib/replay'
@@ -71,18 +72,20 @@ function storedOptions(): Partial<Options> {
   }
 }
 
-/** An element's size, CSS px, as it changes */
-function useSize(el: HTMLElement): Dims {
-  const [size, setSize] = useState(() => ({ width: el.offsetWidth, height: el.offsetHeight }))
-  useEffect(() => {
-    const observer = new ResizeObserver(() => setSize({ width: el.offsetWidth, height: el.offsetHeight }))
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [el])
-  return size
-}
-
 const key = ({ width, height }: Dims) => `${width}x${height}`
+
+/**
+ * A video's foot, on the movie page and in the frame previewing it: its credits in the lower right, squarish, over its
+ * color keys, along the bottom. The credits fade (`--credits-alpha`), leaving the keys where they were
+ */
+export function MovieFoot({ credits, children }: { credits: string | null, children: ReactNode }) {
+  return (
+    <div className="movie-foot">
+      {credits && <div className="credits">{credits}</div>}
+      {children}
+    </div>
+  )
+}
 
 /**
  * Framing and making a video of `/replay`: a frame over the map, in the video's shape, that the map moves and zooms under,
@@ -91,7 +94,7 @@ const key = ({ width, height }: Dims) => `${width}x${height}`
  * movie-mode page draws each frame at the frame's size, so the video looks as the frame does, at any resolution; it
  * renders in a visible iframe (a hidden one's animation frames can stall), and `tk-movie`'s recorder encodes it.
  */
-export function VideoMaker({ box, t, covered, llz, route, mapStyle, mode, onRecord, onClose, children }: {
+export function VideoMaker({ box, t, covered, llz, route, mapStyle, mode, onRecord, onClose, clockBox, keys }: {
   /** The map's frame, where the video's is drawn */
   box: HTMLElement
   t: number
@@ -104,15 +107,17 @@ export function VideoMaker({ box, t, covered, llz, route, mapStyle, mode, onReco
   /** E.g. pausing the page's own replay, which would compete with the recording for frames */
   onRecord?: () => void
   onClose: () => void
-  /** What the movie page shows over its map, besides the credits (a clock, a key), to preview in the frame */
-  children: ReactNode
+  /** What the movie page shows over its map, to preview in the frame: its clock, top left */
+  clockBox: ReactNode
+  /** And its color keys, along the bottom, for the part of the map in a frame this size (CSS px) */
+  keys: (frame: Dims) => ReactNode
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const iframe = useRef<HTMLIFrameElement>(null)
   const abort = useRef<AbortController | null>(null)
   const [panel, setPanel] = useState<HTMLElement | null>(null)
   useClearOfSpeedDial(panel)
-  const size = useSize(box)
+  const size = useSize(box) ?? { width: box.offsetWidth, height: box.offsetHeight }
   const [options, setOptions] = useState<Options>(() => ({
     shape: nearestShape({ width: box.offsetWidth, height: box.offsetHeight }), resolution: 720, range: '1h', length: 30, credits: 'start', ...storedOptions(),
   }))
@@ -173,7 +178,7 @@ export function VideoMaker({ box, t, covered, llz, route, mapStyle, mode, onReco
     abort.current = controller
     const take: Take = {
       src: movieUrl({ from, to, seconds, llz: frameView(llz, scale), route, ...mapStyle, mode, px: video.width / page.width, credits: CREDITS[options.credits].seconds }),
-      page, video, name: videoName(from, to),
+      page, video, name: videoName(from, to, mapStyle.busColors),
     }
     setPhase({ kind: 'recording', take, done: 0, total: 0 })
     dialog.current?.showModal()
@@ -240,11 +245,11 @@ export function VideoMaker({ box, t, covered, llz, route, mapStyle, mode, onReco
       {mask.map((band, i) => <div key={i} className="video-mask" style={band} />)}
       <div className="video-frame" style={{ left: frame.left, top: frame.top, width: frame.width, height: frame.height }} aria-hidden>
         <div
-          className={showCredits ? 'movie-overlays' : 'movie-overlays no-credits'}
+          className="movie-overlays"
           style={{ width: page.width, height: page.height, transform: `scale(${scale})` }}
         >
-          {children}
-          {credits && showCredits && <div className="credits">{credits}</div>}
+          {clockBox}
+          <MovieFoot credits={showCredits ? credits : null}>{keys(frame)}</MovieFoot>
         </div>
       </div>
     </>, box)}

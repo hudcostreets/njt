@@ -11,8 +11,10 @@ import type { Mode } from './palette'
 const { atan2, cbrt, cos, floor, max, min, PI, round, sin, sqrt } = Math
 
 export interface Series {
-  /** In the key */
+  /** In a bus's card (up to the parenthesis) */
   label: string
+  /** In the key: number first, to find a bus's route by */
+  key: string
   /** Route numbers, `[from, to)` */
   from: number
   to: number
@@ -29,14 +31,14 @@ export interface Series {
  * color vision, and 8 or more for protan and deutan vision on the dark map (7.8 on the light one)
  */
 export const SERIES: readonly Series[] = [
-  { label: 'Local (1–99)', from: 0, to: 100, hues: [30, 75], dl: { dark: -.03, light: 0 } },
-  { label: 'To New York (100s)', from: 100, to: 200, hues: [225, 265], dl: { dark: -.06, light: -.07 } },
-  { label: 'Express (300s)', from: 300, to: 400, hues: [90, 120], dl: { dark: .12, light: .13 } },
-  { label: 'Philadelphia area (400s)', from: 400, to: 500, hues: [280, 315], dl: { dark: -.02, light: -.02 } },
-  { label: 'Atlantic City area (500s)', from: 500, to: 600, hues: [185, 215], dl: { dark: .02, light: 0 } },
-  { label: 'Trenton area (600s)', from: 600, to: 700, hues: [0, 22], dl: { dark: -.07, light: -.06 } },
-  { label: 'Bergen & Passaic (700s)', from: 700, to: 800, hues: [135, 175], dl: { dark: .04, light: -.03 } },
-  { label: 'Central Jersey (800s)', from: 800, to: 900, hues: [330, 355], dl: { dark: .08, light: .11 } },
+  { label: 'Local (1–99)', key: '1–99 Local', from: 0, to: 100, hues: [30, 75], dl: { dark: -.03, light: 0 } },
+  { label: 'To New York (100s)', key: '100s New York', from: 100, to: 200, hues: [225, 265], dl: { dark: -.06, light: -.07 } },
+  { label: 'Express (300s)', key: '300s Express', from: 300, to: 400, hues: [90, 120], dl: { dark: .12, light: .13 } },
+  { label: 'Philadelphia area (400s)', key: '400s Philadelphia', from: 400, to: 500, hues: [280, 315], dl: { dark: -.02, light: -.02 } },
+  { label: 'Atlantic City area (500s)', key: '500s Atlantic City', from: 500, to: 600, hues: [185, 215], dl: { dark: .02, light: 0 } },
+  { label: 'Trenton area (600s)', key: '600s Trenton', from: 600, to: 700, hues: [0, 22], dl: { dark: -.07, light: -.06 } },
+  { label: 'Bergen & Passaic (700s)', key: '700s Bergen, Passaic', from: 700, to: 800, hues: [135, 175], dl: { dark: .04, light: -.03 } },
+  { label: 'Central Jersey (800s)', key: '800s Central Jersey', from: 800, to: 900, hues: [330, 355], dl: { dark: .08, light: .11 } },
 ]
 /** Index after `SERIES`': the few routes in none (the 200s, 900s), in gray */
 export const OTHER_SERIES = SERIES.length

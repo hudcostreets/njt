@@ -85,13 +85,17 @@ export const BIN_S = 300
 export type ColorBy = 'speed' | 'service' | 'route'
 export const COLOR_BYS: readonly ColorBy[] = ['speed', 'service', 'route']
 
-/** How the buses' dots are drawn: in `ColorBy`'s colors, or plain (white on a dark map, black on a light one) */
-export type BusLook = 'colored' | 'plain'
-export const BUS_LOOKS: readonly BusLook[] = ['colored', 'plain']
+/** What the buses' colors show, or none: plain, white on a dark map and black on a light one */
+export type BusColors = ColorBy | 'plain'
+export const BUS_COLORS: readonly BusColors[] = [...COLOR_BYS, 'plain']
 
-/** How the buses' trails are drawn: in `ColorBy`'s colors, gray, or not at all */
-export type TrailLook = 'colored' | 'gray' | 'off'
-export const TRAIL_LOOKS: readonly TrailLook[] = ['colored', 'gray', 'off']
+/** What the trails' colors show: the same as the buses' (gray, under plain buses), another `ColorBy`, none (gray), or no trails */
+export type TrailColors = 'buses' | ColorBy | 'gray' | 'off'
+export const TRAIL_COLORS: readonly TrailColors[] = ['buses', ...COLOR_BYS, 'gray', 'off']
+
+/** How a bus is drawn: a dot, or a dot with a point toward where it's heading */
+export type BusShape = 'dot' | 'arrow'
+export const BUS_SHAPES: readonly BusShape[] = ['dot', 'arrow']
 
 /**
  * How long trails are, for a bus going `REF_MPH` (`trails.ts`): `auto` scales with the replay's speed, so that they
@@ -101,17 +105,32 @@ export const TRAIL_LOOKS: readonly TrailLook[] = ['colored', 'gray', 'off']
 export const TRAIL_LENGTHS = ['auto', '1', '2', '3', '5'] as const
 export type TrailLength = typeof TRAIL_LENGTHS[number]
 
-/** How the replay draws its buses and trails (`c`, `b`, `tr`, `tl`, `ts` and `tf` in its URL) */
+/** How the replay draws its buses and trails (`c`, `bs`, `tr`, `tl`, `ts` and `tf` in its URL) */
 export interface MapStyle {
-  colorBy: ColorBy
-  busLook: BusLook
-  trailLook: TrailLook
+  busColors: BusColors
+  busShape: BusShape
+  trailColors: TrailColors
   trailLength: TrailLength
   trailSpan: TrailSpan
   trailFade: TrailFade
 }
 /** Each knob's default, left out of URLs */
-export const MAP_STYLE: MapStyle = { colorBy: 'speed', busLook: 'colored', trailLook: 'colored', trailLength: 'auto', trailSpan: 'mid', trailFade: 'even' }
+export const MAP_STYLE: MapStyle = { busColors: 'speed', busShape: 'dot', trailColors: 'buses', trailLength: 'auto', trailSpan: 'mid', trailFade: 'even' }
+
+/** What a style colors the buses and the trails by: null for plain buses; `gray` or `off` (no trails) for trails */
+export function schemes({ busColors, trailColors }: Pick<MapStyle, 'busColors' | 'trailColors'>): { bus: ColorBy | null, trail: ColorBy | 'gray' | 'off' } {
+  const bus = busColors === 'plain' ? null : busColors
+  return { bus, trail: trailColors === 'buses' ? bus ?? 'gray' : trailColors }
+}
+
+/** The color schemes a style shows, each once, for its keys: the buses', then the trails' */
+export function keyed(style: Pick<MapStyle, 'busColors' | 'trailColors'>): { colorBy: ColorBy, of: 'buses' | 'trails' | null }[] {
+  const { bus, trail } = schemes(style)
+  const trailBy = trail === 'gray' || trail === 'off' ? null : trail
+  if (bus && trailBy && bus !== trailBy) return [{ colorBy: bus, of: 'buses' }, { colorBy: trailBy, of: 'trails' }]
+  const one = bus ?? trailBy
+  return one ? [{ colorBy: one, of: null }] : []
+}
 
 /**
  * Kinds of service, as NJ TRANSIT numbers its routes: the 100s run to New York, 1–99 are local routes around Newark and

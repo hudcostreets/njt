@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { type UseQueryResult, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { enumParam, llzParam, stringParam, useUrlState } from 'use-prms'
 import { useActions } from 'use-kbd'
 import { movieTimes, paintDom } from 'tk-movie'
@@ -7,15 +7,17 @@ import { useMoviePage } from 'tk-movie/react'
 import { useMovieSeek, useReplayClock } from 'tk-replay'
 import type { Map as MaplibreMap } from 'maplibre-gl'
 import { headsAt, newest } from 'tk-replay'
-import { ColorKey, ReplayMap } from '../components/ReplayMap'
-import { canMakeVideos, VideoButton, VideoMaker } from '../components/DownloadVideo'
+import { ColorKeys, ReplayMap } from '../components/ReplayMap'
+import { canMakeVideos, MovieFoot, VideoButton, VideoMaker } from '../components/DownloadVideo'
 import { Timeline } from '../components/Timeline'
 import { replayView } from '../lib/countyView'
 import { hourQuery, useCoverage, useGrowing, useLive } from '../lib/data'
 import { clock, clockSeconds, dayEnd, dayStart, decodeEt, encodeEt, etDay, longDay, shortDay } from '../lib/et'
 import { CATCH_UP_S, HOLD_S, liveT, nowS, STALE_S, TRAIL_S as LIVE_TRAIL_S } from '../lib/live'
 import { RATES, rateLabel, rateParam, stepRate } from '../lib/rates'
-import { BIN_S, BUS_LOOKS, COLOR_BYS, defaultStart, HOUR_S, hourOf, MAP_STYLE, newestCovered, nextCovered, TRAIL_LENGTHS, TRAIL_LOOKS } from '../lib/replay'
+import { BIN_S, BUS_COLORS, BUS_SHAPES, COLOR_BYS, defaultStart, type Hour, HOUR_S, hourOf, MAP_STYLE, newestCovered, nextCovered, TRAIL_COLORS, TRAIL_LENGTHS } from '../lib/replay'
+import { boundsOf, routesIn } from '../lib/inView'
+import { useSize } from '../lib/useSize'
 import { TRAIL_FADES, TRAIL_SPANS } from '../lib/trails'
 import { useSidewaysRange } from '../lib/sidewaysRange'
 import { creditsAlpha, creditsParam } from '../lib/videoPlan'
@@ -26,9 +28,9 @@ const { floor, max, min } = Math
 
 const viewParam = llzParam({ default: replayView() })
 const timeParam = stringParam()
-const colorParam = enumParam(MAP_STYLE.colorBy, COLOR_BYS)
-const busLookParam = enumParam(MAP_STYLE.busLook, BUS_LOOKS)
-const trailLookParam = enumParam(MAP_STYLE.trailLook, TRAIL_LOOKS)
+const busColorsParam = enumParam(MAP_STYLE.busColors, BUS_COLORS)
+const busShapeParam = enumParam(MAP_STYLE.busShape, BUS_SHAPES)
+const trailColorsParam = enumParam(MAP_STYLE.trailColors, TRAIL_COLORS)
 const trailLengthParam = enumParam(MAP_STYLE.trailLength, TRAIL_LENGTHS)
 const trailSpanParam = enumParam(MAP_STYLE.trailSpan, TRAIL_SPANS)
 const trailFadeParam = enumParam(MAP_STYLE.trailFade, TRAIL_FADES)
@@ -44,6 +46,9 @@ export default function ReplayPage() {
   if (start === null) return <p>Nothing to replay yet.</p>
   return <Loaded covered={covered} start={start} />
 }
+
+/** Each query's data, once all have it */
+const allData = (results: UseQueryResult<Hour>[]): Hour[] | null => results.every(r => r.data) ? results.map(r => r.data!) : null
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -101,7 +106,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     const [from, to] = (q.get('clip') ?? '').split('-').map(decodeEt)
     const [seconds, fps] = [Number(q.get('mlen')), Number(q.get('cfps'))]
     if (!movie || !from || !to || !(seconds > 0) || !(fps > 0)) return null
-    return { fps, at: movieTimes(from, to, seconds, fps).filter(t => nextCovered(covered, t) === t) }
+    return { from, to, fps, at: movieTimes(from, to, seconds, fps).filter(t => nextCovered(covered, t) === t) }
   })
   // Movie mode's credits (`?cr=5`): for the video's first seconds, then fading; `cr=0`, not at all; no `cr`, throughout
   const [credits] = useState(() => creditsParam(new URLSearchParams(location.search)))
@@ -111,16 +116,16 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   const [url, setUrl] = useUrlState('t', timeParam)
   const [rate, setRate] = useUrlState('x', rateParam)
   const [route, setRoute] = useUrlState('r', stringParam())
-  const [colorBy, setColorBy] = useUrlState('c', colorParam)
-  const [busLook, setBusLook] = useUrlState('b', busLookParam)
-  const [trailLook, setTrailLook] = useUrlState('tr', trailLookParam)
+  const [busColors, setBusColors] = useUrlState('c', busColorsParam)
+  const [busShape, setBusShape] = useUrlState('bs', busShapeParam)
+  const [trailColors, setTrailColors] = useUrlState('tr', trailColorsParam)
   const [trailLength, setTrailLength] = useUrlState('tl', trailLengthParam)
   const [trailSpan, setTrailSpan] = useUrlState('ts', trailSpanParam)
   const [trailFade, setTrailFade] = useUrlState('tf', trailFadeParam)
-  const mapStyle = useMemo(() => ({ colorBy, busLook, trailLook, trailLength, trailSpan, trailFade }), [colorBy, busLook, trailLook, trailLength, trailSpan, trailFade])
+  const mapStyle = useMemo(() => ({ busColors, busShape, trailColors, trailLength, trailSpan, trailFade }), [busColors, busShape, trailColors, trailLength, trailSpan, trailFade])
   // The colors and the buses' and trails' style, in a drawer under the other controls: open if any of the style isn't
-  // the default (the colors have their key, under the map)
-  const [styleOpen, setStyleOpen] = useState(() => (Object.keys(MAP_STYLE) as (keyof typeof MAP_STYLE)[]).some(k => k !== 'colorBy' && mapStyle[k] !== MAP_STYLE[k]))
+  // the default (the buses' colors have their key, under the map)
+  const [styleOpen, setStyleOpen] = useState(() => (Object.keys(MAP_STYLE) as (keyof typeof MAP_STYLE)[]).some(k => k !== 'busColors' && mapStyle[k] !== MAP_STYLE[k]))
   const [llz, setLlz] = useUrlState('ll', viewParam, { debounce: 300 })
   // Live: the newest positions (`/api/live`), about a minute ago, as the home page shows them, rather than a replay.
   // Reached by playing past the newest replay data, or the chip; left by moving the replay anywhere. Paused, it holds.
@@ -230,7 +235,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     'replay:slower': { label: 'Slower', group: 'Replay', keywords: ['speed'], defaultBindings: ['['], handler: () => setRate(stepRate(rate, -1)) },
     'replay:color': {
       label: 'Color buses by speed, service or route', group: 'Replay', keywords: ['colour'], defaultBindings: ['c'],
-      handler: () => setColorBy(COLOR_BYS[(COLOR_BYS.indexOf(colorBy) + 1) % COLOR_BYS.length]),
+      handler: () => setBusColors(busColors === 'plain' ? COLOR_BYS[0] : COLOR_BYS[(COLOR_BYS.indexOf(busColors) + 1) % COLOR_BYS.length]),
     },
     'replay:all': { label: 'Show all routes', group: 'Replay', defaultBindings: [], handler: () => setRoute(undefined) },
     ...Object.fromEntries((routes ?? []).map(r => [`route:${r}`, {
@@ -247,7 +252,32 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   const [frameBox, setFrameBox] = useState<HTMLDivElement | null>(null)
   const [speed, setSpeed] = useState<HTMLInputElement | null>(null)
   useSidewaysRange(speed)
-  const movieReady = useCallback((t: number) => loaded.current === hourOf(t), [])
+  // The key lists the routes in view: in a video, any time in it (so it waits for all of its hours), else any time in
+  // the hour shown
+  const [credited, setCredited] = useState('')
+  const frameSize = useSize(frameBox)
+  const clipHours = useMemo(() => {
+    const hours: number[] = []
+    if (times) for (let h = hourOf(times.from); h < times.to; h += HOUR_S) {
+      const next = nextCovered(covered, h)
+      if (next !== null && next < h + HOUR_S) hours.push(h)
+    }
+    return hours
+  }, [times, covered])
+  const clipData = useQueries({ queries: clipHours.map(h => hourQuery(h, growing?.get(h))), combine: allData })
+  const keyRoutes = useMemo(() => {
+    if (times) {
+      if (!clipData) return undefined
+      const bounds = boundsOf(llz, innerWidth, innerHeight)
+      return new Set(clipData.flatMap(h => [...routesIn(h, bounds, { from: times.from, to: times.to, route: route ?? null })]))
+    }
+    const view = movie ? { width: innerWidth, height: innerHeight } : frameSize
+    return data && view ? routesIn(data, boundsOf(llz, view.width, view.height), { route: route ?? null }) : null
+  }, [times, clipData, llz, route, movie, frameSize, data])
+  // A video waits for its key, and its credits
+  const movieKeyed = useRef(false)
+  useEffect(() => { movieKeyed.current = keyRoutes !== undefined && (credits === 0 || credited !== '') })
+  const movieReady = useCallback((t: number) => loaded.current === hourOf(t) && movieKeyed.current, [])
   const { seek: movieSeek, onFrame: movieFrame } = useMovieSeek({ on: movie, setT, ready: movieReady, map: () => mapRef.current })
   const onFrame = useCallback((t: number | null, map: MaplibreMap) => {
     mapRef.current = map
@@ -272,9 +302,8 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     <ReplayMap
       hour={data ?? null} t={shown} trail={trailLength !== 'auto' ? 60 * Number(trailLength) : showsLive ? LIVE_TRAIL_S : trailFor(rate)}
       hold={showsLive ? HOLD_S : 0} route={route ?? null} onRoute={r => setRoute(r ?? undefined)}
-      llz={llz} onMove={setLlz} mode={mode} palette={palette} colorBy={colorBy} busLook={busLook} trailLook={trailLook}
-      trailSpan={trailSpan} trailFade={trailFade}
-      movie={movie} pixelRatio={px} onFrame={movie ? onFrame : undefined}
+      llz={llz} onMove={setLlz} mode={mode} palette={palette} {...mapStyle}
+      movie={movie} pixelRatio={px} onFrame={movie ? onFrame : undefined} onCredits={movie ? setCredited : undefined}
       keepFocus={framing}
     />
   )
@@ -292,10 +321,19 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
       </span>
     </div>
   )
-  if (movie) return <div ref={movieRoot} className={credits === 0 ? 'movie no-credits' : 'movie'}>{map}{clockBox}<ColorKey palette={palette} mode={mode} colorBy={colorBy} /></div>
+  // Trails colored as the buses are, however it's put: the menu offers that one way
+  const sameAsBuses = trailColors === busColors || (busColors === 'plain' && trailColors === 'gray')
+  const keys = (routes: ReadonlySet<string> | null | undefined) => <ColorKeys style={mapStyle} palette={palette} mode={mode} routes={routes} />
+  if (movie) return (
+    <div ref={movieRoot} className="movie">
+      {map}
+      {clockBox}
+      <MovieFoot credits={credits === 0 ? null : credited}>{keys(keyRoutes)}</MovieFoot>
+    </div>
+  )
   return <>
     <section id="replay">
-      <h1>Every bus, replayed</h1>
+      <h1>Bus replay</h1>
       <p className="chart-subtitle">From the positions NJ TRANSIT&rsquo;s buses reported: {longDay(at)}</p>
       <div className="map-controls">
         <label className="pick">Day
@@ -333,40 +371,42 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
       </div>
       {styleOpen && (
         <div id="map-style" className="map-controls map-style">
-          <label className="pick">Color by
-            <select value={colorBy} onChange={e => setColorBy(e.target.value as typeof colorBy)}>
-              <option value="speed">Speed</option>
-              <option value="service">Service</option>
-              <option value="route">Route</option>
+          <label className="pick">Buses
+            <select value={busColors} onChange={e => setBusColors(e.target.value as typeof busColors)}>
+              <option value="speed">By speed</option>
+              <option value="service">By service</option>
+              <option value="route">By route</option>
+              <option value="plain">All {mode === 'dark' ? 'white' : 'black'}</option>
             </select>
           </label>
-          <label className="pick">Buses
-            <select value={busLook} onChange={e => setBusLook(e.target.value as typeof busLook)}>
-              <option value="colored">Colored</option>
-              <option value="plain">{mode === 'dark' ? 'White' : 'Black'}</option>
+          <label className="pick">Bus shape
+            <select value={busShape} onChange={e => setBusShape(e.target.value as typeof busShape)}>
+              <option value="dot">Dots</option>
+              <option value="arrow">Arrows</option>
             </select>
           </label>
           <label className="pick">Trails
-            <select value={trailLook} onChange={e => setTrailLook(e.target.value as typeof trailLook)}>
-              <option value="colored">Colored</option>
-              <option value="gray">Gray</option>
+            <select value={sameAsBuses ? 'buses' : trailColors} onChange={e => setTrailColors(e.target.value as typeof trailColors)}>
+              <option value="buses">{busColors === 'plain' ? 'Gray' : 'As buses'}</option>
+              {COLOR_BYS.filter(c => c !== busColors).map(c => <option key={c} value={c}>By {c}</option>)}
+              {busColors !== 'plain' && <option value="gray">Gray</option>}
               <option value="off">None</option>
             </select>
           </label>
           <label className="pick">Trail length
-            <select value={trailLength} onChange={e => setTrailLength(e.target.value as typeof trailLength)} disabled={trailLook === 'off'}>
+            <select value={trailLength} onChange={e => setTrailLength(e.target.value as typeof trailLength)} disabled={trailColors === 'off'}>
               {TRAIL_LENGTHS.map(l => <option key={l} value={l}>{l === 'auto' ? 'Auto' : `${l} min`}</option>)}
             </select>
           </label>
           <label className="pick">Fast buses&rsquo; trails
-            <select value={trailSpan} onChange={e => setTrailSpan(e.target.value as typeof trailSpan)} disabled={trailLook === 'off'}>
+            <select value={trailSpan} onChange={e => setTrailSpan(e.target.value as typeof trailSpan)} disabled={trailColors === 'off'}>
               <option value="time">Much longer</option>
               <option value="mid">A bit longer</option>
               <option value="distance">Same length</option>
             </select>
           </label>
           <label className="pick">Trails fade
-            <select value={trailFade} onChange={e => setTrailFade(e.target.value as typeof trailFade)} disabled={trailLook === 'off'}>
+            <select value={trailFade} onChange={e => setTrailFade(e.target.value as typeof trailFade)} disabled={trailColors === 'off'}>
               <option value="even">Evenly</option>
               <option value="quick">Quickly</option>
               <option value="none">Not at all</option>
@@ -392,12 +432,13 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
         }} />}
       </div>
       {framing && frameBox && (
-        <VideoMaker box={frameBox} t={t} covered={covered} llz={llz} route={route ?? null} mapStyle={mapStyle} mode={mode} onRecord={pause} onClose={() => setFraming(false)}>
-          {clockBox}
-          <ColorKey palette={palette} mode={mode} colorBy={colorBy} />
-        </VideoMaker>
+        <VideoMaker
+          box={frameBox} t={t} covered={covered} llz={llz} route={route ?? null} mapStyle={mapStyle} mode={mode} onRecord={pause}
+          onClose={() => setFraming(false)} clockBox={clockBox}
+          keys={frame => keys(data && routesIn(data, boundsOf(llz, frame.width, frame.height), { route: route ?? null }))}
+        />
       )}
-      <ColorKey palette={palette} mode={mode} colorBy={colorBy} />
+      <div className="map-keys">{keys(keyRoutes)}</div>
     </section>
 
     <section id="about-replay" className="prose">
@@ -416,9 +457,10 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
         Each bus trails a line over where it&rsquo;s been, fading out behind it; colored by speed, a trail shows how fast the bus went at
         each point. A bus going 12 mph leaves a trail a second and a half of the replay long, unless you set its length, and a faster bus a
         longer one, though not in proportion: going four times as fast, it leaves one twice as long. Where trails run together, the newest
-        draws over the rest. The gear button sets the colors, can draw the buses plain or the trails gray or not at all, and sets how long
-        the trails are, how they fade, and how much longer a fast bus&rsquo;s is: as much as its speed, or not at all. Hover over a bus or
-        a trail to see its route alone in color; click it to keep it that way.
+        draws over the rest. The gear button sets what the buses&rsquo; colors show, and the trails&rsquo; (the same, another, gray, or no
+        trails); draws the buses as arrows, pointing where each is heading; and sets how long the trails are, how they fade, and how much
+        longer a fast bus&rsquo;s is: as much as its speed, or not at all. Hover over a bus or a trail to see its route alone in color;
+        click it to keep it that way. The key under the map lists the services or routes with buses in view this hour.
       </p>
       <p>
         <b>Service</b> sorts buses by route number, as NJ TRANSIT numbers its routes: the 100s run to New York, and 1&ndash;99 are local routes

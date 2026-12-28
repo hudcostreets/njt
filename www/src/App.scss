@@ -601,16 +601,6 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   pointer-events: none;
   outline: 2px solid #fff;
   .movie-overlays { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-  // Where the movie page's are (MapLibre's), as it styles them
-  .credits {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    max-width: calc(100% - 20px);
-    box-sizing: border-box;
-    margin: 10px;
-    @include video-credits;
-  }
 }
 .video-panel, .video-dialog {
   color: var(--text);
@@ -676,8 +666,8 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   .hours { position: relative; height: 1.2rem; font-size: 0.75rem; color: var(--text-muted); span { position: absolute; transform: translateX(-50%); white-space: nowrap; } }
 }
 .swatch { flex: none; width: 14px; height: 14px; border-radius: 50%; }
-// A route's possible shades, overlapping, each ringed in the key's background
-.shades { display: inline-flex; flex: none; .swatch { box-shadow: 0 0 0 1.5px var(--bg-surface); } .swatch + .swatch { margin-left: -4px; } }
+// A series of routes' arc of hues, as one chip
+.swatch.arc { width: 24px; border-radius: 7px; }
 // A PATH train, ringed as on the map
 .swatch.train { box-shadow: 0 0 0 2px var(--text); }
 // `?mv`: just the map, filling the window
@@ -687,21 +677,36 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
   z-index: 10000;
   background: var(--bg);
   .bus-map { height: 100%; border: 0; border-radius: 0; }
-  // The credits stay open, so a video has no use for their (i) button
-  .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { display: none; }
-  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { @include video-credits; }
-  &.no-credits .maplibregl-ctrl-attrib { display: none; }
+  // Its credits are its foot's (`MovieFoot`)
+  .maplibregl-ctrl-attrib { display: none; }
 }
 // The movie page's overlays, laid out by its width: in `?mv`, and in the frame of a video being framed. A phone's width
 // looks as the map does on a phone; a wider page has a bigger clock and key
 .movie, .movie-overlays {
   container: movie / inline-size;
-  .map-key {
+  // Along the bottom, the keys; over them, in the lower right, the credits, a squarish block
+  .movie-foot {
     position: absolute;
     left: 12px;
-    // Over the credits, which take two lines this narrow
-    bottom: 58px;
-    max-width: calc(100% - 24px);
+    right: 12px;
+    bottom: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .credits {
+    align-self: flex-end;
+    max-width: min(16rem, 62%);
+    box-sizing: border-box;
+    @include video-credits;
+    padding: 4px 9px;
+    border-radius: 8px;
+    line-height: 15px;
+    text-align: right;
+  }
+  .map-key {
+    max-width: 100%;
     box-sizing: border-box;
     margin: 0;
     padding: 0.4rem 0.8rem;
@@ -711,21 +716,18 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
     font-size: 0.8rem;
     background: color-mix(in srgb, var(--bg) 82%, transparent);
   }
-  // No credits under it
-  &.no-credits .map-key { bottom: 12px; }
   // Nested, to outrank the rules above
   @container movie (min-width: 600px) {
     .now { top: 24px; left: 24px; font-size: 1.1rem; b { font-size: 2.6rem; } }
-    .map-key { left: 24px; bottom: 52px; padding: 0.5rem 0.9rem; gap: 0.25rem 1.2rem; font-size: 0.88rem; }
-    &.no-credits .map-key { bottom: 24px; }
+    .movie-foot { left: 24px; right: 24px; bottom: 24px; }
+    .map-key { padding: 0.5rem 0.9rem; gap: 0.25rem 1.2rem; font-size: 0.88rem; }
   }
 }
 @media (max-width: 640px) {
   .pick { flex: 1; }
-  // Day and route side by side; the colors and the speed under them, the speed wider
-  // Day, route and the gear; the speed under them. The drawer, under that, in rows of three
+  // Day, route and the gear; the speed under them. The drawer, under that, in rows of three, its menus a little tighter
   #replay .map-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; > .pick { grid-column: auto; } > .speed { grid-column: 1 / -1; grid-row: 2; } }
-  #replay .map-style { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #replay .map-style { grid-template-columns: repeat(3, minmax(0, 1fr)); select { padding: 0 0.4rem; font-size: 0.95rem; } }
   .timeline .hours span:nth-child(even) { display: none; }
 }
 

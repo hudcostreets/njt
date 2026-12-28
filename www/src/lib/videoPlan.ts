@@ -154,10 +154,10 @@ export function movieUrl({ from, to, seconds, llz, route, mode, px, credits = nu
   const x = rateParam.encode(nearestRate((to - from) / 60 / seconds))
   if (x) params.set('x', x)
   if (route) params.set('r', route)
-  const { colorBy, busLook, trailLook, trailLength, trailSpan, trailFade } = { ...MAP_STYLE, ...style }
-  if (colorBy !== MAP_STYLE.colorBy) params.set('c', colorBy)
-  if (busLook !== MAP_STYLE.busLook) params.set('b', busLook)
-  if (trailLook !== MAP_STYLE.trailLook) params.set('tr', trailLook)
+  const { busColors, busShape, trailColors, trailLength, trailSpan, trailFade } = { ...MAP_STYLE, ...style }
+  if (busColors !== MAP_STYLE.busColors) params.set('c', busColors)
+  if (busShape !== MAP_STYLE.busShape) params.set('bs', busShape)
+  if (trailColors !== MAP_STYLE.trailColors) params.set('tr', trailColors)
   if (trailLength !== MAP_STYLE.trailLength) params.set('tl', trailLength)
   if (trailSpan !== MAP_STYLE.trailSpan) params.set('ts', trailSpan)
   if (trailFade !== MAP_STYLE.trailFade) params.set('tf', trailFade)
@@ -165,8 +165,8 @@ export function movieUrl({ from, to, seconds, llz, route, mode, px, credits = nu
   return `/replay?${params.toString().replace(/^mv=&/, 'mv&')}`
 }
 
-/** `njt-replay-261220T0800-1h`, `…-45m` */
-export function videoName(from: number, to: number): string {
+/** `njt-replay-261220T0800-1h`, `…-45m`; with buses colored other than by speed, `…-1h-route` */
+export function videoName(from: number, to: number, busColors: MapStyle['busColors'] = MAP_STYLE.busColors): string {
   const minutes = round((to - from) / 60)
-  return `njt-replay-${encodeEt(from)}-${minutes % 60 ? `${minutes}m` : `${minutes / 60}h`}`
+  return `njt-replay-${encodeEt(from)}-${minutes % 60 ? `${minutes}m` : `${minutes / 60}h`}${busColors === MAP_STYLE.busColors ? '' : `-${busColors}`}`
 }
