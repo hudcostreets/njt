@@ -5,40 +5,15 @@
  *
  * Snapshots are cached under `../tmp/archive/`, and tables written under `../tmp/derived/`, with the same keys as in R2.
  */
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tableKey, type TableName } from '../lib/keys';
-import { buildHour, HOUR_MS, type Obj, type Store, versionsAt } from './build';
+import { filesApiStore } from '../lib/files-api';
+import { buildHour, HOUR_MS, versionsAt } from './build';
 
-const SITE = 'https://njt.hccs.dev/api/files';
-// Cloudflare turns away clients that don't name themselves
-const HEADERS = { 'user-agent': 'njt-tables-local/1' };
 // Run from `workers/` (as `pnpm tables:local` does)
 const ROOT = join(process.cwd(), '..', 'tmp');
-
-const store: Store = {
-	async list(prefix) {
-		const objs: Obj[] = [];
-		for (let cursor: string | undefined; ; ) {
-			const url = `${SITE}/list?prefix=${encodeURIComponent(prefix)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
-			const res = await fetch(url, { headers: HEADERS });
-			if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-			const page = (await res.json()) as { entries: { key: string; lastModified: string; isDir: boolean }[]; cursor?: string };
-			objs.push(...page.entries.filter((e) => !e.isDir).map((e) => ({ key: e.key, uploaded: Date.parse(e.lastModified) })));
-			if (!(cursor = page.cursor)) return objs;
-		}
-	},
-	async get(key) {
-		const path = join(ROOT, 'archive', key);
-		if (existsSync(path)) return new Uint8Array(readFileSync(path));
-		const res = await fetch(`${SITE}/get?path=${encodeURIComponent(key)}`, { headers: HEADERS });
-		if (!res.ok) throw new Error(`${key}: HTTP ${res.status}`);
-		const buf = new Uint8Array(await res.arrayBuffer());
-		mkdirSync(dirname(path), { recursive: true });
-		writeFileSync(path, buf);
-		return buf;
-	},
-};
+const store = filesApiStore(join(ROOT, 'archive'), 'njt-tables-local/1');
 
 const hourOf = (s: string): number => Date.parse(`${s}:00:00Z`);
 const [first, last = first] = process.argv.slice(2);

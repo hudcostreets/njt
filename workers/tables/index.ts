@@ -7,7 +7,8 @@
  * at any time; and it catches up on hours it missed, a few per run.
  */
 import { parseTableKey, tableKey, tablePrefix, type TableName } from '../lib/keys';
-import { buildHour, HOUR_MS, type Obj, type Store, versionsAt } from './build';
+import { r2Store } from '../lib/wal';
+import { buildHour, HOUR_MS, versionsAt } from './build';
 
 interface Env {
 	BUCKET: R2Bucket;
@@ -17,8 +18,8 @@ interface Env {
 const MAX_HOURS = 3;
 /** Trip snapshots stamped just before the hour can land a few seconds after it */
 const SETTLE_MS = 3 * 60_000;
-/** How far back a missed hour is still built. Raw snapshots will be bundled and deleted after a few days
- *  (`specs/gtfs-archive.md`, Phase 2); hours with no trip snapshots are skipped, not written empty. */
+/** How far back a missed hour is still built, from single or bundled snapshots (`../compact`); hours with no trip
+ *  snapshots are skipped, not written empty. */
 const LOOKBACK_MS = 7 * 24 * HOUR_MS;
 
 /** Finished hours (epoch ms) from `start` that aren't in `built`, oldest first */
@@ -29,23 +30,6 @@ export function unbuilt(built: Set<number>, start: number, now: number): number[
 	}
 	return hours;
 }
-
-const r2Store = (bucket: R2Bucket): Store => ({
-	async list(prefix) {
-		const objs: Obj[] = [];
-		for (let cursor: string | undefined; ; ) {
-			const page = await bucket.list({ prefix, cursor });
-			objs.push(...page.objects.map((o) => ({ key: o.key, uploaded: o.uploaded.getTime() })));
-			if (!page.truncated) return objs;
-			cursor = page.cursor;
-		}
-	},
-	async get(key) {
-		const obj = await bucket.get(key);
-		if (!obj) throw new Error(`Snapshot vanished: ${key}`);
-		return new Uint8Array(await obj.arrayBuffer());
-	},
-});
 
 /** Written last, so its presence means the hour is done */
 const MARKER: TableName = 'trips';

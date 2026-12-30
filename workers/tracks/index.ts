@@ -2,11 +2,13 @@
  * Turns each hour of bus positions into one small file of bus movement (`../lib/tracks.ts`), for the site's `/replay`
  * page: every five minutes, the hour so far, marked with `until` in its metadata, then the whole hour once it's over.
  * Separate from the poller and the monitor, so that nothing here can disturb the archive: it only reads
- * `wal/vehicles/`, and only writes `derived/tracks/`, which can be deleted and rebuilt at any time.
+ * `wal/vehicles/` (single snapshots, or hours bundled by `../compact`), and only writes `derived/tracks/`, which can be
+ * deleted and rebuilt at any time.
  */
 import { parseHeader, readVehicles } from '../lib/gtfsrt';
-import { parseTracksKey, TRACKS_PREFIX, tracksKey, walFrom } from '../lib/keys';
+import { parseTracksKey, TRACKS_PREFIX, tracksKey } from '../lib/keys';
 import { BIN_S, encodeTracks, HOUR_S, LEAD_S, TAIL_S, TrackBuilder } from '../lib/tracks';
+import { r2Store, type Store, walRead } from '../lib/wal';
 
 interface Env {
 	BUCKET: R2Bucket;
@@ -16,7 +18,7 @@ const HOUR_MS = HOUR_S * 1000;
 const WAL = 'wal/vehicles/';
 /** An hour takes ~260 reads, and a run may make 1000 requests */
 const MAX_HOURS = 3;
-/** How long the raw files are sure to be kept (`specs/gtfs-archive.md`), so how far back a gap can be filled */
+/** How far back a gap is filled. Older hours are bundled (`../compact`), and can be rebuilt from bundles by hand. */
 const LOOKBACK_MS = 48 * HOUR_MS;
 
 async function listAll(bucket: R2Bucket, prefix: string, startAfter: string, before = '\uffff', include: 'customMetadata'[] = []): Promise<R2Object[]> {
@@ -57,35 +59,33 @@ export function wholeBins(counts: (number | null)[], hour: number, now: number):
 	return counts.map((n, i) => (i < going ? n : null));
 }
 
+/** An hour's bus movement (`hour`, epoch ms), or with `now`, the hour so far's, from single or bundled snapshots */
+export async function trackHour(store: Store, hour: number, now?: number): Promise<{ tracks: Uint8Array; counts: (number | null)[]; snapshots: number; newest: number }> {
+	const from = hour - LEAD_S * 1000;
+	const builder = new TrackBuilder(hour / 1000);
+	let [snapshots, newest] = [0, 0];
+	for await (const { data } of walRead(store, 'vehicles', from, now ?? hour + HOUR_MS + TAIL_S * 1000)) {
+		const ts = parseHeader(data).timestamp;
+		newest = Math.max(newest, ts);
+		builder.add(ts, readVehicles(data));
+		snapshots++;
+	}
+	const counts = now === undefined ? builder.counts() : wholeBins(builder.counts(), hour, now);
+	return { tracks: encodeTracks(builder.tracks(), from / 1000), counts, snapshots, newest };
+}
+
 /** An hour's file (`hour`, epoch ms), or with `now`, the file of the hour so far */
 async function build(bucket: R2Bucket, hour: number, now?: number): Promise<string> {
-	const from = hour - LEAD_S * 1000;
-	const keys = (await listAll(bucket, WAL, walFrom('vehicles', from), walFrom('vehicles', now ?? hour + HOUR_MS + TAIL_S * 1000))).map((o) => o.key);
-	const builder = new TrackBuilder(hour / 1000);
-	let newest = 0;
-	// In batches: a Worker may only have 6 requests open at once
-	for (let i = 0; i < keys.length; i += 6) {
-		const snapshots = await Promise.all(keys.slice(i, i + 6).map(async (key) => {
-			const obj = await bucket.get(key);
-			if (!obj) throw new Error(`Snapshot vanished: ${key}`);
-			return new Uint8Array(await obj.arrayBuffer());
-		}));
-		for (const buf of snapshots) {
-			const ts = parseHeader(buf).timestamp;
-			newest = Math.max(newest, ts);
-			builder.add(ts, readVehicles(buf));
-		}
-	}
+	const { tracks, counts, snapshots, newest } = await trackHour(r2Store(bucket), hour, now);
 	const key = tracksKey(hour);
-	const body = await gzip(encodeTracks(builder.tracks(), from / 1000));
-	const counts = now === undefined ? builder.counts() : wholeBins(builder.counts(), hour, now);
+	const body = await gzip(tracks);
 	await bucket.put(key, body, {
 		httpMetadata: { contentType: 'application/octet-stream', contentEncoding: 'gzip' },
 		// The site's timeline is drawn from these, with one `list` call. `until`: the newest snapshot, epoch seconds, while
 		// the hour is still going
-		customMetadata: { buses: JSON.stringify(counts), snapshots: `${keys.length}`, ...(now === undefined ? {} : { until: `${newest}` }) },
+		customMetadata: { buses: JSON.stringify(counts), snapshots: `${snapshots}`, ...(now === undefined ? {} : { until: `${newest}` }) },
 	});
-	return `${key}${now === undefined ? '' : ' (so far)'}: ${keys.length} snapshots, ${body.byteLength} bytes`;
+	return `${key}${now === undefined ? '' : ' (so far)'}: ${snapshots} snapshots, ${body.byteLength} bytes`;
 }
 
 export default {

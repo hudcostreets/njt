@@ -29,6 +29,22 @@ export const walKey = (feed: Feed, headerTs: number, sha256: string, wal = WAL):
 /** Where a feed's snapshots from `ms` on start, in key order */
 export const walFrom = (feed: Feed, ms: number, wal = WAL): string => `${wal}${feed}/${dateStr(ms)}/${iso(ms).slice(11, 19).replaceAll(':', '')}Z`;
 
+/** What every key of the UTC hour `ms` is in starts with: its snapshots' and its bundle's (`bundleKey`) */
+export const walHourPrefix = (feed: Feed, ms: number, wal = WAL): string => `${wal}${feed}/${dateStr(ms)}/${iso(ms).slice(11, 13)}`;
+
+/**
+ * An hour of a feed's snapshots, once it's old enough (`../compact`), in one file: a tar of them, compressed with zstd
+ * (`bundle.ts`). It sits in the same folder as the snapshots it replaced, just before where its hour's would be.
+ */
+export const bundleKey = (feed: Feed, ms: number, wal = WAL): string => `${walHourPrefix(feed, ms, wal)}.tar.zst`;
+
+/** The UTC hour (epoch ms) of a snapshot's or bundle's key, and which it is */
+export function parseWalKey(key: string): { hour: number; bundle: boolean } {
+	const m = key.match(/\/(\d{4}-\d{2}-\d{2})\/(\d{2})(?:\d{4}Z-[0-9a-f]{8}\.pb|(\.tar\.zst))$/);
+	if (!m) throw new Error(`Not a snapshot or bundle key: ${key}`);
+	return { hour: Date.parse(`${m[1]}T${m[2]}:00:00Z`), bundle: m[3] !== undefined };
+}
+
 /**
  * Ferry operators (`ferries.ts`), archived under `ferries/{agency}/`: their feeds (`wal/`, by `../ferries`) and
  * schedules (`static/`, by `../monitor`). The site's files API doesn't serve this folder: their terms don't clearly

@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "deploy:all": "pnpm deploy:fetcher && pnpm deploy:poller && pnpm deploy:ferries && pnpm deploy:monitor && pnpm deploy:tracks && pnpm deploy:tables && pnpm deploy:schedule",
+    "compact:local": "esbuild compact/local.ts --bundle --platform=node --format=esm --outfile=../tmp/compact-local.mjs --log-level=warning && node ../tmp/compact-local.mjs",
+    "deploy:compact": "wrangler deploy -c compact/wrangler.toml",
     "deploy:fetcher": "wrangler deploy -c fetcher/wrangler.toml",
     "deploy:ferries": "wrangler deploy -c ferries/wrangler.toml",
     "deploy:monitor": "wrangler deploy -c monitor/wrangler.toml",

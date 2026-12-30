@@ -1,0 +1,24 @@
+name = "njt-compact"
+main = "index.ts"
+compatibility_date = "2026-06-01"
+# `node:zlib`'s zstd
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+[observability]
+enabled = true
+
+# Each run bundles the hours that have come of age since the last, or a few hundred MB of a backlog
+[triggers]
+crons = ["7,22,37,52 * * * *"]
+
+# Bundling a weekday rush hour of trip updates takes ~40 s of CPU
+[limits]
+cpu_ms = 300000
+
+[dev]
+port = 8469
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "njt"

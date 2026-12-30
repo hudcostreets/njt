@@ -74,13 +74,13 @@ The bucket and the token's KV namespace are declared in [`infra/`](../infra) (Pu
 ```
 heartbeat/{YYYY-MM-DD}/{HH-MM}.txt             # first write of every poller tick
 wal/{feed}/{YYYY-MM-DD}/{HHMMSS}Z-{sha8}.pb    # raw bytes, named by header timestamp (UTC)
+wal/{feed}/{YYYY-MM-DD}/{HH}.tar.zst           # an hour over 3 days old: its snapshots in one bundle, which replaces them (lossless)
 ticks/{YYYY-MM-DD}/{HH-MM}.json                # last write of every tick: each sample's polled_at, header_ts, outcome
 static/bus-g2/{feed_version}.zip               # every distinct G2 static version
 static/bus-public/{last_modified}-{etag}.zip   # public bus_data.zip, on change
 static/rail-public/{last_modified}-{etag}.zip  # public rail_data.zip, on change
 history/{YYYY-MM-DD}.json                      # per hour: minutes expected/captured/missed; polls, errors and bytes per feed
 state/...                                      # latest health snapshot, alert state, static-check state
-raw/{feed}/{YYYY-MM-DD}/{HH}.tar.zst           # (Phase 2) permanent hourly bundles of WAL objects (lossless)
 derived/tracks/v1/{YYYY-MM-DD}/{HH}.bin.gz      # bus movement, for the site's replay (rebuildable)
 derived/{table}/v1/{YYYY-MM-DD}/{HH}.parquet   # trips, stop_times, predictions, alerts (rebuildable; candidates for public release)
 derived/schedule/v1/{bus}_{rail}_r{rev}/{name}.json   # statewide schedule products (`njt-schedule`; rebuildable; `rev` is the builder's), and `index.json` listing builds
@@ -88,12 +88,42 @@ derived/schedule/v1/{bus}_{rail}_r{rev}/{name}.json   # statewide schedule produ
 
 The content hash in WAL names means two different payloads stamped with the same second can't overwrite each other (NJT's responses name a backend in `x-served-by`, so there may be several), while a rewrite of the same payload is harmless.
 
-A WAL object can land in an **earlier** date or hour than when it was polled, because of `alerts`' old header timestamps. Compaction must allow for late arrivals.
+A WAL object can land in an **earlier** date or hour than when it was polled, because of `alerts`' old header timestamps. On 2026-12-29 the longest gap between a snapshot's name and its writing was 82 s (trips), 66 s (vehicles) and 40 s (alerts); alerts headers can be an hour or more stale. Bundling waits 3 days.
 
-**Bundles are tar files compressed with `zstd --long`.**
-- Any machine can read them (`tar --zstd -xf`), and they keep each snapshot's name (its header timestamp) and order.
-- The long window exploits the redundancy between consecutive snapshots, which the marginal-size column above shows: about 4× better than compressing each snapshot separately.
-- WAL objects are deleted only after their hour's bundle has been written and verified (re-read, member count and hashes), plus a grace period of a few days.
+### Compaction: Worker `njt-compact`, every 15 minutes
+
+<a id="compaction"></a>Each hour of a feed's snapshots, once it's 3 days old, becomes one bundle beside them, `wal/{feed}/{YYYY-MM-DD}/{HH}.tar.zst`, and the snapshots are deleted. Code: [`workers/lib/bundle.ts`](../workers/lib/bundle.ts) (format), [`workers/compact/`](../workers/compact) (the Worker), [`workers/lib/wal.ts`](../workers/lib/wal.ts) (reading either).
+
+**A bundle is a tar of the hour's snapshots, in key order, compressed with zstd.**
+- Any machine can read one (`zstd -dc 16.tar.zst | tar -xf -`), and it keeps each snapshot's name and bytes.
+- Each file's pax header keeps the rest of what R2 knew of it: when it was written (`mtime`, to the millisecond), its `customMetadata` (`SCHILY.xattr.user.r2.polled_at`, `….header_ts`), its content type (`SCHILY.xattr.user.mime_type`) and its SHA-256 (`SCHILY.xattr.user.sha256`). `tar --xattrs -xf` restores them as extended attributes.
+- The same snapshots always make the same bytes.
+
+**zstd level 19, an 8 MB window with long-distance matching, chain log 22, hash log 21, plus a checksum.** Consecutive snapshots barely differ, so what matters is that zstd sees them in time order, with a window reaching back past one or two trip-update snapshots (3.5–5 MB each). Measured on 2026-12-29 (M3, native zstd 1.6):
+
+| Hour (UTC) | Snapshots | Bundle | Ratio | CPU to bundle | To read back and check |
+|---|---|---|---|---|---|
+| trips 16 (midday) | 60, 203.6 MB | 6.94 MB | 29.3× | 18.4 s | 0.4 s |
+| trips 22 (evening rush) | 59, 303.8 MB | 12.98 MB | 23.4× | 35.2 s | 0.6 s |
+| vehicles 16 | 226, 13.3 MB | 1.02 MB | 13.0× | 4.0 s | 0.1 s |
+| alerts 16 | 23, 29 KB | 2.6 KB | 11.1× | <0.1 s | <0.1 s |
+
+How the choice was made, on trips hour 16:
+- gzip per snapshot: 3.7×.
+- Order matters most: zstd -19, with its default 8 MB window, gives 30.1× on the snapshots in time order, and 13.3× in the order a directory listed them.
+- Then level: -3 gives 3.8×, and still only 11.0× with a 128 MB window.
+- Past 8 MB, a bigger window adds little: at -19 with long-distance matching, 4 MB gives 29.7×, 8 MB 30.5×, 32 MB 31.3×.
+- A Worker has 128 MB. The compressor at -19 with a 32 MB window took 144 MB on its own; with an 8 MB window and the trimmed tables, 47 MB (29.2×, vs 30.5× untrimmed). Chain log 21 and hash log 20 would take 35 MB but give only 22.8×. A reader needs ~9 MB for an 8 MB window.
+- Levels 17–18 save little time: -18 gave 27.1× in 18.8 s.
+
+**Where it runs: a Worker.** `node:zlib` has zstd natively in Workers with `nodejs_compat`, with every parameter above, so there's no wasm and no R2 credentials outside Cloudflare. A weekday rush hour of trip updates takes ~35 s of CPU (the cron's limit is 300 s). A run bundles hours oldest first, across feeds, until it has read 500 MB of snapshots.
+
+**Safety.**
+- A bundle is written whole (one `put`), then read back from R2. The snapshots are deleted only if every one is in it, in order, with the same size, SHA-256, write time, metadata and content type.
+- Stopped at any point, it leaves the snapshots: an hour with both a bundle and snapshots (stopped before deleting, or a snapshot that came late) is bundled again with everything in either, and two different copies of one snapshot stop it.
+- Where it got to is kept in `state/compact.json`. A failed hour, or one where three runs stopped partway (out of memory or CPU), stops its feed and says why there, until the note is removed.
+- It moves on from hours it has done, so a snapshot arriving in an hour already bundled stays single (readers merge it in) until that hour is passed again, e.g. by removing `next` from the state.
+- Readers (`njt-tables`, `njt-tracks`) read bundled and single snapshots alike; the bundle wins when both have one. The live map (`www`) reads only the last five minutes.
 
 ### Collector: Worker `njt-poller`, cron `* * * * *`
 
@@ -187,10 +217,11 @@ Analysis-ready datasets built from these (e.g. segment speeds) can be tracked wi
 ## Cost (rough estimates)
 
 - **R2 storage:**
-  - Bundles: vehicles about 50 MB/day, trips about 250–400 MB/day (sampled every 60 s), alerts under 5 MB/day.
+  - Bundles, projected from 2026-12-29's sizes hour by hour and the ratios measured ([Compaction](#compaction)): trips about 170 MB/weekday (4.4 GB of snapshots), vehicles about 25 MB, alerts about 2 MB; about 0.2 GB a weekday and 0.1 GB a weekend day, so about 5–6 GB a month, against about 125 GB a month of snapshots.
   - Static: G2 is about 60 MB per version, so ≥22 GB/yr if it changes daily. Storing it as diffs could shrink that later; pyrmts' `multiscan` encoder fits near-duplicate snapshots.
   - Total: about 0.4–0.5 GB/day, or 150–180 GB/yr. That's about $2.50/mo after year one, growing about $2.50/mo each year.
-- **R2 WAL, transient:** about 8 GB/day (mostly trips) × a 2–3 day grace period, so under $0.50/mo.
+- **R2 WAL, transient:** about 4.7 GB a weekday (mostly trips) × the 3 days before bundling, so about 14 GB at a time.
+- **Compaction:** about 10 Class A operations an hour (a listing, a bundle and the state for each feed), and one read of each snapshot (Class B). About 12 minutes of CPU a day.
 - **R2 operations:** about 10k Class A operations a day, roughly 300k a month, shared with ctbk under the 1M/mo free tier, then $4.50/M.
 - **Workers:** already on the HCCS Paid plan (ctbk); one cron and about 30 subrequests a minute is negligible.
 - **Load on NJT:** about 8 GB/day pulled from NJT, almost all of it trip updates. That's the main reason not to sample trips at full rate without asking.
@@ -198,7 +229,7 @@ Analysis-ready datasets built from these (e.g. segment speeds) can be tracked wi
 ## Phases
 
 1. **Collector and static snapshots to R2, with health checks and alerts.** Done: live since 2026-12-19.
-2. **Compaction and WAL cleanup.** WAL can pile up safely for a while, so this can follow Phase 1 by a week or two.
+2. **Compaction and WAL cleanup** ([Compaction](#compaction)). Built and tested; not yet deployed.
 3. **Derived parquet and first analyses:**
    - Hourly `trips`, `stop_times`, `predictions` and `alerts` tables ([Tables](#tables)): live since 2026-12-21.
    - Speeds and bunching on Hudson corridors.
@@ -222,7 +253,8 @@ NJT's [developer terms][njt-terms] (undated; read 2026-12-19) allow this plan:
 ## Decisions
 
 - **Repo:** [hudcostreets/njt](https://github.com/hudcostreets/njt), public since 2026-12-20. The raw archive is readable through the [site](https://njt.hccs.dev/files); `state/` isn't.
-- **Scheduling:** Workers, not GHA. Lambda was planned for heavy jobs, but an hour of trip updates fits a Worker ([Tables](#tables)).
+- **Scheduling:** Workers, not GHA. Lambda was planned for heavy jobs, but an hour of trip updates fits a Worker ([Tables](#tables)), and so does bundling it ([Compaction](#compaction)).
+- **Bundles sit beside the snapshots** (`wal/{feed}/{date}/{HH}.tar.zst`), not under a separate `raw/` as first planned: one listing finds an hour either way, and the site's Files shows old hours in place.
 - **Sampling:** vehicles at every version; trips and alerts every minute to start.
 - **Alerts:** `#njtransit-data`.
 

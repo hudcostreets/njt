@@ -1,6 +1,8 @@
 name = "njt-tracks"
 main = "index.ts"
 compatibility_date = "2026-06-01"
+# `node:zlib`'s zstd, to read bundled hours (`../lib/bundle.ts`)
+compatibility_flags = ["nodejs_compat"]
 workers_dev = false
 
 [observability]

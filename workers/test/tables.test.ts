@@ -2,11 +2,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { parquetMetadata, parquetReadObjects } from 'hyparquet';
 import { describe, expect, test } from 'vitest';
 import { type Alert, parseHeader, readAlerts, readTripUpdates } from '../lib/gtfsrt';
-import { parseTableKey, tableKey } from '../lib/keys';
+import { BundleWriter, type Snapshot } from '../lib/bundle';
+import { bundleKey, type Feed, parseTableKey, parseWalKey, tableKey } from '../lib/keys';
 import { toParquet } from '../lib/parquet';
 import { type AlertSnapshot, alertsTable, type Table, TripTables } from '../lib/tables';
-import { buildHour, type Obj, type Store, versionsAt } from '../tables/build';
+import { buildHour, versionsAt } from '../tables/build';
 import { unbuilt } from '../tables/index';
+import { type Obj, type Store } from '../lib/wal';
 
 // Real snapshots, cut down to a few trips and alerts (`fixtures/cut_{trips,alerts}.py`), and what Google's protobuf
 // bindings make of them (`golden.json`, from `fixtures/golden.py`)
@@ -180,7 +182,7 @@ describe('buildHour', () => {
 	const alerts = fixture(ALERT_FILE);
 	const noAlerts = alerts.subarray(0, alerts.length - parseHeader(alerts).body.length);
 	const zip = new Uint8Array([0x50, 0x4b]);
-	const store = memStore({
+	const objects: Record<string, { uploaded: string; data: Uint8Array }> = {
 		'static/bus-g2/20261218-1523-B.zip': { uploaded: '2026-12-19T21:07:44Z', data: zip },
 		'static/bus-g2/20261220-2101-B.zip': { uploaded: '2026-12-20T21:01:00Z', data: zip },
 		// Trip snapshots are placed by the hour of their name (their header time): the first is the hour before's
@@ -191,7 +193,8 @@ describe('buildHour', () => {
 		'wal/alerts/2026-12-20/195000Z-11111111.pb': { uploaded: '2026-12-20T21:20:00Z', data: noAlerts },
 		'wal/alerts/2026-12-20/214000Z-22222222.pb': { uploaded: '2026-12-20T21:40:00Z', data: alerts },
 		'wal/alerts/2026-12-20/220500Z-33333333.pb': { uploaded: '2026-12-20T22:05:00Z', data: noAlerts },
-	});
+	};
+	const store = memStore(objects);
 
 	test('the G2 version in effect: the latest stored before, else the first', async () => {
 		const at = await versionsAt(store);
@@ -218,6 +221,32 @@ describe('buildHour', () => {
 			['58899', H, H + 1200], ['58900', H, H + 1200], ['58901', H, H + 1200],
 			['58899', H + 2400, null], ['58900', H + 2400, null], ['58901', H + 2400, null],
 		]);
+	});
+
+	test('the same tables when every hour of snapshots is bundled', async () => {
+		const bundled: Record<string, { uploaded: string; data: Uint8Array }> = {};
+		const hours = new Map<string, Snapshot[]>();
+		for (const [key, { uploaded, data }] of Object.entries(objects)) {
+			if (!key.startsWith('wal/')) {
+				bundled[key] = objects[key];
+				continue;
+			}
+			const { hour } = parseWalKey(key);
+			const feed = key.split('/')[1] as Feed;
+			const bundle = bundleKey(feed, hour);
+			hours.set(bundle, [...(hours.get(bundle) ?? []), { key, data, uploaded: Date.parse(uploaded), customMetadata: {} }]);
+		}
+		for (const [key, snapshots] of hours) {
+			const writer = new BundleWriter();
+			for (const s of snapshots) await writer.add(s);
+			bundled[key] = { uploaded: '2026-12-24T00:00:00Z', data: await writer.finish() };
+		}
+		expect(Object.keys(bundled).filter((k) => k.startsWith('wal/')).sort()).toEqual([
+			'wal/alerts/2026-12-20/05.tar.zst', 'wal/alerts/2026-12-20/19.tar.zst', 'wal/alerts/2026-12-20/21.tar.zst', 'wal/alerts/2026-12-20/22.tar.zst',
+			'wal/trips/2026-12-20/20.tar.zst', 'wal/trips/2026-12-20/21.tar.zst',
+		]);
+		const versionAt = await versionsAt(store);
+		expect(await buildHour(memStore(bundled), HOUR, versionAt)).toEqual(await buildHour(store, HOUR, versionAt));
 	});
 });
 
