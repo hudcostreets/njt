@@ -11,7 +11,9 @@ Method:
    positions, about every 15 seconds, cleaned of GPS errors and simplified to within 10 m.
 2. Put two gates across each directed segment of `corridors.geojson`, `END_M` in from each end and `GATE_M` to each
    side of the line. A bus passes the segment when it crosses the first gate and then the second, on the same trip,
-   heading the segment's way (within `MAX_TURN_DEG`).
+   heading the segment's way (within `MAX_TURN_DEG`), on a route that runs on it, and without going much further
+   than the segment between the two (`DETOUR`, `DETOUR_M`): a bus on a road beside the segment, or one that turns
+   off and comes back, doesn't pass it.
 3. A pass's speed is the distance between the gates over the time between the two crossings. Stops, lights and
    traffic all count: it's the speed a rider gets. A pass that includes the bus waiting at the start or end of its
    trip (at a terminal, say) doesn't count.
@@ -56,9 +58,10 @@ GATE_M = 20.0         # a gate reaches this far to each side of the segment's li
 END_M = 15.0          # gates sit this far in from each end of a segment, or a sixth of its length if that's shorter
 MAX_TURN_DEG = 60.0   # a bus crossing a gate must head within this of the segment's direction
 STILL_M = 30.0        # a bus within this of where its trip starts (or ends) is waiting there, not moving
-WAIT_M, WAIT_S = 15.0, 240.0  # a bus that moves less than this in this long is laid over (or a pass is broken), not in traffic
+WAIT_M, WAIT_S = 15.0, 240.0  # a bus that moves slower than this per this long, for at least this long, is laid over (or a pass is broken), not in traffic
 DUPLICATE_S = 20.0    # an hour's file repeats the minutes either side of it: crossings this close are one crossing
 MAX_PASS_S = 1800.0   # longer between gates than this, and it's not one pass
+DETOUR, DETOUR_M = 1.5, 50.0  # a bus that goes further than this times the distance between gates, plus this, between them went another way
 MAX_MPH = 65.0        # faster is an error
 MIN_RUNS = 8          # fewer passes than this in a period, and the segment gets no speed for it
 MPH = 2.236936        # per m/s
@@ -161,9 +164,10 @@ def gates(features: list[dict]) -> pl.DataFrame:
     return pl.DataFrame(rows).with_row_index("gate")
 
 
-def read_hour(path: Path, gate: pl.DataFrame, tree: STRtree, bounds: tuple[float, float, float, float]) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
-    """One hour's file → every crossing of a gate heading its segment's way (trip, gate, when); every long wait (trip,
-    from, to); and every point (trip, when, where), to find where each trip starts and ends"""
+def read_hour(path: Path, file: int, gate: pl.DataFrame, tree: STRtree, bounds: tuple[float, float, float, float]) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """One hour's file (the `file`th read) → every crossing of a gate heading its segment's way (trip, gate, when,
+    which track of which file, and how far along it); every long wait (trip, from, to); and every point (trip, when,
+    where), to find where each trip starts and ends"""
     tracks, track, t, lon, lat = decode(path.read_bytes())
     x, y = to_xy(lon, lat)
     trip_ids = np.array([f"{v}|{r}|{st}" for v, r, st, _ in tracks], dtype=object)
@@ -172,8 +176,14 @@ def read_hour(path: Path, gate: pl.DataFrame, tree: STRtree, bounds: tuple[float
     # Pieces between a track's consecutive points; a new track starts after a gap or a GPS error
     i = np.flatnonzero(track[1:] == track[:-1])
     x1, y1, x2, y2 = x[i], y[i], x[i + 1], y[i + 1]
-    # Simplified to within 10 m, a bus standing still is one short piece, however long it stood
-    long_wait = (np.hypot(x2 - x1, y2 - y1) < WAIT_M) & (t[i + 1] - t[i] >= WAIT_S)
+    # How far each point is along its track (from wherever: only differences within a track mean anything)
+    along = np.zeros(len(t))
+    along[i + 1] = np.hypot(x2 - x1, y2 - y1)
+    along = np.cumsum(along)
+    # Simplified to within 10 m, a bus standing still is one short piece, however long it stood, or one slow piece if
+    # it stood and then crept on (as GPS that wanders while a bus waits does, once it's moved onto the bus's route)
+    dt = t[i + 1] - t[i]
+    long_wait = (dt >= WAIT_S) & (np.hypot(x2 - x1, y2 - y1) * WAIT_S < WAIT_M * dt)
     waits = pl.DataFrame({"trip": trip[i[long_wait]], "w0": t[i[long_wait]], "w1": t[i[long_wait] + 1]})
     minx, miny, maxx, maxy = bounds
     near = (np.maximum(x1, x2) >= minx) & (np.minimum(x1, x2) <= maxx) & (np.maximum(y1, y2) >= miny) & (np.minimum(y1, y2) <= maxy)
@@ -191,7 +201,10 @@ def read_hour(path: Path, gate: pl.DataFrame, tree: STRtree, bounds: tuple[float
         heading = (rx * ux + ry * uy) / run
     ok &= (s >= 0) & (s <= 1) & (heading >= cos(radians(MAX_TURN_DEG)))
     at = i[piece[ok]]
-    cross = pl.DataFrame({"trip": trip[at], "gate": g[ok].astype(np.uint32), "t": t[at] + s[ok] * (t[at + 1] - t[at])})
+    cross = pl.DataFrame({
+        "trip": trip[at], "gate": g[ok].astype(np.uint32), "t": t[at] + s[ok] * (t[at + 1] - t[at]),
+        "src": (file << 32) + track[at].astype(np.int64), "along": along[at] + s[ok] * run[ok],
+    })
     return cross, waits, points
 
 
@@ -214,7 +227,17 @@ def still_ends(points: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def passes(days: list[date], gate: pl.DataFrame, first_hour: int, last_hour: int) -> pl.DataFrame:
+def local_hour(tracks_dir: Path, hour: datetime) -> Path:
+    """One hour's file in a local build (`pnpm tracks:local`), keyed as in R2"""
+    path = tracks_dir / "derived/tracks/v1" / f"{hour:%Y-%m-%d}" / f"{hour:%H}.bin.gz"
+    if not path.exists():
+        raise FileNotFoundError(path)
+    return path
+
+
+def passes(days: list[date], gate: pl.DataFrame, routes: pl.DataFrame, first_hour: int, last_hour: int, tracks_dir: Path | None = None) -> pl.DataFrame:
+    """Every pass of a segment (trip, seg, distance and times between its gates) on `days`; `routes`: the routes on
+    each segment (seg, route)"""
     tree = STRtree(linestrings(np.stack([gate.select("x1", "y1").to_numpy(), gate.select("x2", "y2").to_numpy()], axis=1)))
     pad = GATE_M + 5
     bounds = (
@@ -223,8 +246,8 @@ def passes(days: list[date], gate: pl.DataFrame, first_hour: int, last_hour: int
     )
     found = []
     for day in days:
-        paths = [fetch_hour(h) for h in utc_hours(day, first_hour, last_hour)]
-        hours = [read_hour(p, gate, tree, bounds) for p in paths]
+        paths = [local_hour(tracks_dir, h) if tracks_dir else fetch_hour(h) for h in utc_hours(day, first_hour, last_hour)]
+        hours = [read_hour(p, file, gate, tree, bounds) for file, p in enumerate(paths)]
         cross = pl.concat([h[0] for h in hours])
         waits = pl.concat([h[1] for h in hours]).unique()
         ends = still_ends(pl.concat([h[2] for h in hours]))
@@ -237,15 +260,27 @@ def passes(days: list[date], gate: pl.DataFrame, first_hour: int, last_hour: int
             .with_columns(
                 prev_kind=pl.col("kind").shift(1).over(["trip", "seg"]),
                 prev_t=pl.col("t").shift(1).over(["trip", "seg"]),
+                prev_src=pl.col("src").shift(1).over(["trip", "seg"]),
+                prev_along=pl.col("along").shift(1).over(["trip", "seg"]),
+            )
+        )
+        paired = (
+            cross.filter((pl.col("kind") == "out") & (pl.col("prev_kind") == "in"))
+            .with_columns(
+                route=pl.col("trip").str.split("|").list.get(1),
+                # How far the bus went between the gates, when both crossings are on one file's track
+                went=pl.when(pl.col("src") == pl.col("prev_src")).then(pl.col("along") - pl.col("prev_along")),
             )
         )
         day_passes = (
-            cross.filter((pl.col("kind") == "out") & (pl.col("prev_kind") == "in"))
+            paired.join(routes, on=["seg", "route"], how="semi")
+            .filter(pl.col("went").is_null() | (pl.col("went") <= DETOUR * pl.col("between_m") + DETOUR_M))
             .select("trip", "seg", "between_m", t_in="prev_t", t_out="t")
             .join(ends, on="trip", how="left")
             .with_columns(day=pl.lit(day))
             .with_row_index("pass")
         )
+        astray = len(paired) - len(day_passes)
         n = len(day_passes)
         waited = (
             day_passes.select("pass", "trip", "t_in", "t_out").join(waits, on="trip")
@@ -258,7 +293,7 @@ def passes(days: list[date], gate: pl.DataFrame, first_hour: int, last_hour: int
             & (pl.col("arrived").is_null() | (pl.col("t_out") <= pl.col("arrived")))
             & (pl.col("between_m") / (pl.col("t_out") - pl.col("t_in")) * MPH <= MAX_MPH)
         )
-        err(f"{day}: {len(day_passes):,} passes ({n - len(day_passes):,} dropped: a long wait, waiting at an end of the trip, or too fast)")
+        err(f"{day}: {len(day_passes):,} passes ({astray:,} dropped as off route or astray; {n - len(day_passes):,} for a long wait, waiting at an end of the trip, or too fast)")
         found.append(day_passes)
     return pl.concat(found)
 
@@ -279,7 +314,8 @@ def cli() -> None:
 @option('-d', '--days', default=",".join(DEFAULT_DAYS), help="Comma-separated weekdays (YYYY-MM-DD, Eastern)")
 @option('-o', '--out', type=Path, help="Write here instead")
 @option('-p', '--passes', "passes_out", type=Path, help="Also write every pass here (parquet), to look into")
-def build(corridors: Path, days: str, out: Path | None, passes_out: Path | None) -> None:
+@option('-t', '--tracks-dir', type=Path, help="Read hours from this local build (`pnpm tracks:local`) instead of `/api/tracks`")
+def build(corridors: Path, days: str, out: Path | None, passes_out: Path | None, tracks_dir: Path | None) -> None:
     """Add each segment's observed speed by period (`am_mph`, …) and how many passes it's from (`am_runs`, …)"""
     day_list = [date.fromisoformat(d) for d in days.split(",")]
     if bad := [d for d in day_list if d.weekday() > 4]:
@@ -290,7 +326,11 @@ def build(corridors: Path, days: str, out: Path | None, passes_out: Path | None)
     first_hour = min(p["start"] for p in periods.values()) - 1
     last_hour = max(p["end"] for p in periods.values())
     gate = gates(features)
-    found = passes(day_list, gate, first_hour, last_hour).with_columns(hour=et_hour((pl.col("t_in") + pl.col("t_out")) / 2))
+    routes = pl.DataFrame(
+        [{"seg": i, "route": r["route"]} for i, f in enumerate(features) for r in f["properties"]["routes"]],
+        schema={"seg": pl.Int64, "route": pl.Utf8},
+    )
+    found = passes(day_list, gate, routes, first_hour, last_hour, tracks_dir).with_columns(hour=et_hour((pl.col("t_in") + pl.col("t_out")) / 2))
     if passes_out:
         found.write_parquet(passes_out)
     period = pl.lit(None, pl.Utf8)

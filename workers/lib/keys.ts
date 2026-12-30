@@ -68,6 +68,16 @@ export function parseTracksKey(key: string): number {
 	return Date.parse(`${m[1]}T${m[2]}:00:00Z`);
 }
 
+/** Bus routes' shapes (`shapes.ts`), one gzipped JSON file per G2 bus schedule version */
+export const SHAPES_PREFIX = 'derived/shapes/v1/';
+export const shapesKey = (version: string): string => `${SHAPES_PREFIX}${version}.json.gz`;
+/** Inverse of `shapesKey`: the version */
+export function parseShapesKey(key: string): string {
+	const m = key.match(/([^/]+)\.json\.gz$/);
+	if (!m || !key.startsWith(SHAPES_PREFIX)) throw new Error(`Not a shapes key: ${key}`);
+	return m[1];
+}
+
 /** Compact tables (`tables.ts`), one parquet file per table per UTC hour */
 export type TableName = 'trips' | 'stop_times' | 'predictions' | 'alerts';
 export const TABLES: TableName[] = ['trips', 'stop_times', 'predictions', 'alerts'];

@@ -6,10 +6,13 @@
  * serves them at `/api/schedule`.
  *
  * A build streams the ~60 MB bus schedule: ~10 s of CPU and ~70 MB of memory.
+ *
+ * Each bus version also gets its shapes (`shapesKey`), for `../tracks` to draw buses along their routes: one version
+ * a run, newest first, so the versions stored before shapes existed are done in the runs after.
  */
 import type { ZipSource } from '../lib/gtfs';
-import { scheduleId, SCHEDULE_INDEX, scheduleKey, SCHEDULE_PRODUCTS } from '../lib/keys';
-import { build, type Built, latest, type Store } from './build';
+import { parseShapesKey, scheduleId, SCHEDULE_INDEX, scheduleKey, SCHEDULE_PRODUCTS, SHAPES_PREFIX, shapesKey } from '../lib/keys';
+import { build, type Built, latest, shapes, type Store, versions } from './build';
 
 interface Env {
 	BUCKET: R2Bucket;
@@ -46,6 +49,15 @@ const r2Store = (bucket: R2Bucket): Store => ({
 export default {
 	async scheduled(_event, { BUCKET }): Promise<void> {
 		const store = r2Store(BUCKET);
+		const have = new Set((await store.list(SHAPES_PREFIX)).map((o) => parseShapesKey(o.key)));
+		const missing = (await versions(store, 'bus-g2')).filter((v) => !have.has(v.version)).pop();
+		if (missing) {
+			const t0 = Date.now();
+			const json = new TextEncoder().encode(JSON.stringify(await shapes(store, missing)));
+			const gz = await new Response(new Response(json).body!.pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+			await BUCKET.put(shapesKey(missing.version), gz, { httpMetadata: { contentType: 'application/json', contentEncoding: 'gzip' } });
+			console.log(`${shapesKey(missing.version)}: ${(json.length / 1e6).toFixed(1)} MB, ${(gz.byteLength / 1e6).toFixed(1)} MB gzipped, in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+		}
 		const [busV, railV] = await Promise.all([latest(store, 'bus-g2'), latest(store, 'rail-public')]);
 		const index = ((await (await BUCKET.get(SCHEDULE_INDEX))?.json()) as Built[] | undefined) ?? [];
 		const id = scheduleId(busV.version, railV.version);

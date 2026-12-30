@@ -10,6 +10,7 @@
  * `header.from` and `ORIGIN`. Stored gzipped.
  */
 import type { Fix } from './gtfsrt';
+import { type Shape, snapTrack } from './shapes';
 
 const { cos, hypot, PI, round } = Math;
 
@@ -18,6 +19,11 @@ export const LEAD_S = 300;
 export const TAIL_S = 90;
 /** Counts of buses, for the site's timeline, are averages over bins this long */
 export const BIN_S = 300;
+/**
+ * What a built hour's file was made with (its `rev` metadata): files without it, or with an older one, are built again.
+ * 2: tracks follow their trips' shapes (`shapes.ts`).
+ */
+export const TRACKS_REV = 2;
 
 /** A bus that goes quiet for longer than this disappears, rather than gliding to wherever it turns up */
 const MAX_GAP_S = 150;
@@ -150,16 +156,25 @@ class Reports {
 	}
 }
 
+/** Each trip's shape, if it has one (`shapes.ts`' `Shapes`) */
+export interface ShapeLookup {
+	shape(trip: string): Shape | undefined;
+}
+
 /** Collects one hour's snapshots, oldest first */
 export class TrackBuilder {
 	private vehicles = new Map<string, Reports>();
 	private seen = Array.from({ length: HOUR_S / BIN_S }, () => ({ snapshots: 0, buses: 0 }));
+	/** Tracks drawn along their trip's shape, and not (no shape known), for logs */
+	readonly snapped = { yes: 0, no: 0 };
 
 	private hour: number;
+	private shapes?: ShapeLookup;
 
-	/** `hour`: epoch seconds */
-	constructor(hour: number) {
+	/** `hour`: epoch seconds. With `shapes`, tracks follow their trips' shapes between reports. */
+	constructor(hour: number, shapes?: ShapeLookup) {
 		this.hour = hour;
+		this.shapes = shapes;
 	}
 
 	add(headerTs: number, fixes: Iterable<Fix>): void {
@@ -189,10 +204,13 @@ export class TrackBuilder {
 			for (const run of cleanRuns(this.vehicles.get(vehicle)!.points())) {
 				// One track per trip, each running on to the next one's first point
 				for (let i = 0; i < run.length - 1; ) {
-					const { route, start } = run[i][3];
+					const { route, start, trip } = run[i][3];
 					let j = i + 1;
 					while (j < run.length - 1 && run[j][3] === run[i][3]) j++;
-					const kept = simplify(run.slice(i, j + 1));
+					const points = run.slice(i, j + 1);
+					const shape = this.shapes && trip ? this.shapes.shape(trip) : undefined;
+					if (this.shapes) this.snapped[shape ? 'yes' : 'no']++;
+					const kept = simplify(shape ? snapTrack(points, shape) : points);
 					yield { vehicle, route, start, points: kept.map(([t, lat, lon]) => [t, lat, lon]) };
 					i = j;
 				}

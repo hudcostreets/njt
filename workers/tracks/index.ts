@@ -7,7 +7,8 @@
  */
 import { parseHeader, readVehicles } from '../lib/gtfsrt';
 import { parseTracksKey, TRACKS_PREFIX, tracksKey } from '../lib/keys';
-import { BIN_S, encodeTracks, HOUR_S, LEAD_S, TAIL_S, TrackBuilder } from '../lib/tracks';
+import { shapesFor, type Shapes, type ShapesStore } from '../lib/shapes';
+import { BIN_S, encodeTracks, HOUR_S, LEAD_S, TAIL_S, TrackBuilder, TRACKS_REV } from '../lib/tracks';
 import { r2Store, type Store, walRead } from '../lib/wal';
 
 interface Env {
@@ -59,10 +60,18 @@ export function wholeBins(counts: (number | null)[], hour: number, now: number):
 	return counts.map((n, i) => (i < going ? n : null));
 }
 
-/** An hour's bus movement (`hour`, epoch ms), or with `now`, the hour so far's, from single or bundled snapshots */
-export async function trackHour(store: Store, hour: number, now?: number): Promise<{ tracks: Uint8Array; counts: (number | null)[]; snapshots: number; newest: number }> {
+/**
+ * An hour's bus movement (`hour`, epoch ms), or with `now`, the hour so far's, from single or bundled snapshots. With
+ * `shapes`, tracks follow their trips' route shapes.
+ */
+export async function trackHour(
+	store: Store,
+	hour: number,
+	now?: number,
+	shapes?: Shapes,
+): Promise<{ tracks: Uint8Array; counts: (number | null)[]; snapshots: number; newest: number; snapped: { yes: number; no: number } }> {
 	const from = hour - LEAD_S * 1000;
-	const builder = new TrackBuilder(hour / 1000);
+	const builder = new TrackBuilder(hour / 1000, shapes);
 	let [snapshots, newest] = [0, 0];
 	for await (const { data } of walRead(store, 'vehicles', from, now ?? hour + HOUR_MS + TAIL_S * 1000)) {
 		const ts = parseHeader(data).timestamp;
@@ -71,21 +80,35 @@ export async function trackHour(store: Store, hour: number, now?: number): Promi
 		snapshots++;
 	}
 	const counts = now === undefined ? builder.counts() : wholeBins(builder.counts(), hour, now);
-	return { tracks: encodeTracks(builder.tracks(), from / 1000), counts, snapshots, newest };
+	const tracks = encodeTracks(builder.tracks(), from / 1000);
+	return { tracks, counts, snapshots, newest, snapped: builder.snapped };
 }
 
-/** An hour's file (`hour`, epoch ms), or with `now`, the file of the hour so far */
+const shapesStore = (bucket: R2Bucket): ShapesStore => ({
+	list: async (prefix) => (await listAll(bucket, prefix, '')).map((o) => ({ key: o.key, uploaded: o.uploaded.getTime() })),
+	get: async (key) => {
+		const obj = await bucket.get(key);
+		return obj && new Uint8Array(await obj.arrayBuffer());
+	},
+});
+
+/**
+ * An hour's file (`hour`, epoch ms), or with `now`, the file of the hour so far. Tracks follow their trips' shapes,
+ * from `njt-schedule`'s shapes products, so those should exist before this runs: a file is marked `rev` either way.
+ */
 async function build(bucket: R2Bucket, hour: number, now?: number): Promise<string> {
-	const { tracks, counts, snapshots, newest } = await trackHour(r2Store(bucket), hour, now);
+	const found = await shapesFor(shapesStore(bucket), hour);
+	const { tracks, counts, snapshots, newest, snapped } = await trackHour(r2Store(bucket), hour, now, found?.shapes);
 	const key = tracksKey(hour);
 	const body = await gzip(tracks);
 	await bucket.put(key, body, {
 		httpMetadata: { contentType: 'application/octet-stream', contentEncoding: 'gzip' },
 		// The site's timeline is drawn from these, with one `list` call. `until`: the newest snapshot, epoch seconds, while
 		// the hour is still going
-		customMetadata: { buses: JSON.stringify(counts), snapshots: `${snapshots}`, ...(now === undefined ? {} : { until: `${newest}` }) },
+		customMetadata: { buses: JSON.stringify(counts), snapshots: `${snapshots}`, rev: `${TRACKS_REV}`, ...(now === undefined ? {} : { until: `${newest}` }) },
 	});
-	return `${key}${now === undefined ? '' : ' (so far)'}: ${snapshots} snapshots, ${body.byteLength} bytes`;
+	const { yes, no } = snapped;
+	return `${key}${now === undefined ? '' : ' (so far)'}: ${snapshots} snapshots, ${body.byteLength} bytes; ${yes} tracks along shapes (${found?.versions.join(', ') ?? 'none'}), ${no} not`;
 }
 
 export default {
@@ -96,7 +119,8 @@ export default {
 		const m = first.key.match(/(\d{4}-\d{2}-\d{2})\/(\d{2})/)!;
 		const start = Math.max(Date.parse(`${m[1]}T${m[2]}:00:00Z`), now - LOOKBACK_MS);
 		const files = await listAll(BUCKET, TRACKS_PREFIX, tracksKey(start - HOUR_MS), undefined, ['customMetadata']);
-		const built = new Set(files.filter((o) => o.customMetadata?.until === undefined).map((o) => parseTracksKey(o.key)));
+		// Files of an older `rev` are built again
+		const built = new Set(files.filter((o) => o.customMetadata?.until === undefined && o.customMetadata?.rev === `${TRACKS_REV}`).map((o) => parseTracksKey(o.key)));
 		const finished = unbuilt(built, start, now).slice(0, MAX_HOURS);
 		for (const hour of finished) console.log(await build(BUCKET, hour));
 		// The hour so far, unless catching up has used most of the run's requests

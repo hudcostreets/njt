@@ -5,6 +5,7 @@
 import { Calendar, GtfsZip, type ZipSource } from '../lib/gtfs';
 import { scheduleId, type ScheduleProduct } from '../lib/keys';
 import { bus, FREQUENT_PER_HOUR, MIDDAY, railStations, railTimes, serviceDays, type ServiceDays } from '../lib/schedule';
+import { encodePolyline, type ShapesProduct, simplifyPath, TOLERANCE_M } from '../lib/shapes';
 
 export type Feed = 'bus-g2' | 'rail-public';
 
@@ -32,14 +33,22 @@ export interface Store {
 	zip(key: string): Promise<ZipSource>;
 }
 
+/** Every stored version of `feed`, oldest first: versions start with their publication time, so key order is publication order */
+export async function versions(store: Store, feed: Feed): Promise<Version[]> {
+	const objs = await store.list(`static/${feed}/`);
+	return objs
+		.sort((a, b) => (a.key < b.key ? -1 : 1))
+		.map(({ key, uploaded }) => {
+			const version = key.slice(`static/${feed}/`.length).replace(/\.zip$/, '');
+			return { feed, version, key, published: published(version), stored: new Date(uploaded).toISOString() };
+		});
+}
+
 /** The latest stored version of `feed` */
 export async function latest(store: Store, feed: Feed): Promise<Version> {
-	const objs = await store.list(`static/${feed}/`);
-	if (!objs.length) throw new Error(`No ${feed} schedule stored yet`);
-	// Versions start with their publication time, so key order is publication order
-	const { key, uploaded } = objs.reduce((a, b) => (b.key > a.key ? b : a));
-	const version = key.slice(`static/${feed}/`.length).replace(/\.zip$/, '');
-	return { feed, version, key, published: published(version), stored: new Date(uploaded).toISOString() };
+	const all = await versions(store, feed);
+	if (!all.length) throw new Error(`No ${feed} schedule stored yet`);
+	return all[all.length - 1];
 }
 
 const ABOUT = 'From NJ TRANSIT schedules archived by https://njt.hccs.dev (https://github.com/hudcostreets/njt). Schedules, not what actually ran. NJ TRANSIT doesn\'t endorse this or vouch for its accuracy.';
@@ -85,6 +94,17 @@ export async function build(store: Store, busV: Version, railV: Version, days?: 
 	};
 }
 
+/** A bus schedule version's shapes, for tracks to follow (`../lib/shapes.ts`) */
+export async function shapes(store: Store, busV: Version): Promise<ShapesProduct> {
+	const zip = await GtfsZip.open(await store.zip(busV.key));
+	const { feed, version, key, published, stored } = busV;
+	return {
+		about: `${ABOUT} Each shape simplified to within a few meters.`,
+		schedule: { feed, version, key, published, stored },
+		...(await buildShapes(zip)),
+	};
+}
+
 /** One entry of `index.json` */
 export interface Built {
 	id: string;
@@ -93,4 +113,35 @@ export interface Built {
 	days: ServiceDays;
 	built: string;
 	bytes: Record<ScheduleProduct, number>;
+}
+
+/**
+ * Every shape in a bus schedule, simplified and encoded, and each trip's shape. `shapes.txt` lists each shape's points
+ * together (checked), so one shape is held at a time.
+ */
+export async function buildShapes(zip: GtfsZip, tol = TOLERANCE_M): Promise<Pick<ShapesProduct, 'tolerance' | 'shapes' | 'trips'>> {
+	const shapes: Record<string, string> = {};
+	let cur: string | null = null;
+	let pts: { seq: number; lat: number; lon: number }[] = [];
+	const flush = () => {
+		if (cur === null) return;
+		if (cur in shapes) throw new Error(`shapes.txt doesn't list shape ${cur}'s points together`);
+		pts.sort((a, b) => a.seq - b.seq);
+		const s = simplifyPath(pts.map((p) => p.lat), pts.map((p) => p.lon), tol);
+		shapes[cur] = encodePolyline(s.lat, s.lon);
+		pts = [];
+	};
+	for await (const [id, lat, lon, seq] of zip.pick('shapes.txt', ['shape_id', 'shape_pt_lat', 'shape_pt_lon', 'shape_pt_sequence'] as const)) {
+		if (id !== cur) {
+			flush();
+			cur = id;
+		}
+		pts.push({ seq: Number(seq), lat: Number(lat), lon: Number(lon) });
+	}
+	flush();
+	const trips: Record<string, string> = {};
+	for await (const [trip, shape] of zip.pick('trips.txt', ['trip_id', 'shape_id'] as const)) {
+		if (shape && shape in shapes) trips[trip] = shape;
+	}
+	return { tolerance: tol, shapes, trips };
 }

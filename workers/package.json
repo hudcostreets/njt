@@ -20,6 +20,7 @@
     "schedule:local": "esbuild schedule/local.ts --bundle --platform=node --format=esm --outfile=../tmp/schedule-local.mjs --log-level=warning && node ../tmp/schedule-local.mjs",
     "tables:local": "esbuild tables/local.ts --bundle --platform=node --format=esm --outfile=../tmp/tables-local.mjs --log-level=warning && node ../tmp/tables-local.mjs",
     "test": "vitest run",
+    "tracks:local": "esbuild tracks/local.ts --bundle --platform=node --format=esm --outfile=../tmp/tracks-local.mjs --log-level=warning && node --max-old-space-size=4096 ../tmp/tracks-local.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

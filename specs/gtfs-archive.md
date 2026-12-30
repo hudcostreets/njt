@@ -81,7 +81,8 @@ static/bus-public/{last_modified}-{etag}.zip   # public bus_data.zip, on change
 static/rail-public/{last_modified}-{etag}.zip  # public rail_data.zip, on change
 history/{YYYY-MM-DD}.json                      # per hour: minutes expected/captured/missed; polls, errors and bytes per feed
 state/...                                      # latest health snapshot, alert state, static-check state
-derived/tracks/v1/{YYYY-MM-DD}/{HH}.bin.gz      # bus movement, for the site's replay (rebuildable)
+derived/tracks/v1/{YYYY-MM-DD}/{HH}.bin.gz      # bus movement, for the site's replay (rebuildable; `rev` metadata is the builder's)
+derived/shapes/v1/{bus version}.json.gz        # each G2 bus schedule's route shapes and each trip's shape, for bus movement (`njt-schedule`; rebuildable)
 derived/{table}/v1/{YYYY-MM-DD}/{HH}.parquet   # trips, stop_times, predictions, alerts (rebuildable; candidates for public release)
 derived/schedule/v1/{bus}_{rail}_r{rev}/{name}.json   # statewide schedule products (`njt-schedule`; rebuildable; `rev` is the builder's), and `index.json` listing builds
 ```
@@ -155,6 +156,8 @@ A separate Worker, so that none of this can slow the poller down.
 
 Three minutes past each hour, it turns the last hour's `vehicles` snapshots into one file that a browser can animate ([`workers/lib/tracks.ts`](../workers/lib/tracks.ts) has the format).
 - It splits a bus's path where it went quiet for over 2.5 minutes, spreads tunnel leaps over the time GPS was frozen, drops stray points, and drops points that playback would pass within 10 m of anyway.
+- It moves each trip's reports onto the trip's route shape, with the shape's corners between them, so a bus turning a corner follows the streets instead of cutting across ([`workers/lib/shapes.ts`](../workers/lib/shapes.ts)). Reports more than 35 m from the shape, or two in a row more than 15 m from it (a detour, a bus terminal's lanes, a road beside the shape's), stay where they were. The shapes come from `derived/shapes/`, which `njt-schedule` builds for each G2 bus version (about 0.5 MB gzipped; the newest missing one each hour); an hour uses the version stored by its end, falling back to the others for trips it lacks. Snapping adds ~25% to the files.
+- Each file's `rev` metadata is the builder's (`TRACKS_REV`); files from an older one are built again, oldest first, within the 48 hours it catches up on.
 - It's small enough for a Worker, unlike trip updates: 25-400 KB an hour on the first weekend, from 1-15 MB of snapshots. At about a weekday rush hour's 2,000 buses, it needs ~20 MB of memory.
 - It catches up on hours missed in the last 48, up to three per run.
 - Each file's `buses` metadata has the average number of buses on the road in each five minutes, so the site can draw its timeline from one listing.
