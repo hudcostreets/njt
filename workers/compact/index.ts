@@ -10,12 +10,17 @@
  * It works through the hours in order, from where it got to (`state/compact.json`), a few hundred MB of snapshots
  * per run. If an hour fails, or three runs stop partway through it, it notes why there and stops on that feed until
  * the note is removed.
+ *
+ * `WALS` lists the folders of feeds to work through, each with its own place (`stateKey`): NJT's `wal/`, and the ferry
+ * operators' (`ferries/{agency}/wal/`, `../ferries`) if they're added there.
  */
 import { type Member, BundleWriter, bundleMembers, differences, member, readBundle, type Snapshot } from '../lib/bundle';
 import { bundleKey, FEEDS, type Feed, parseWalKey, WAL, walHourPrefix } from '../lib/keys';
 
 interface Env {
 	BUCKET: R2Bucket;
+	/** Folders of feeds to compact, comma-separated (`wrangler.toml`); NJT's (`WAL`) when unset */
+	WALS?: string;
 }
 
 /** Enough of R2 for compacting (`R2Bucket` is one) */
@@ -42,6 +47,10 @@ const MAX_BUNDLE = 40e6;
 /** Snapshots fetched at a time, 3.5-5 MB each for trip updates: compressing them takes far longer */
 const PREFETCH = 2;
 export const STATE_KEY = 'state/compact.json';
+/** Where a run keeps its place in a folder of feeds: NJT's at `STATE_KEY`, others' beside it (`state/compact/ferries-nyww-wal.json`) */
+export const stateKey = (wal = WAL): string => (wal === WAL ? STATE_KEY : `state/compact/${wal.replace(/\/$/, '').replaceAll('/', '-')}.json`);
+/** `WALS`: the folders to compact, in order */
+export const walsOf = (spec?: string): string[] => (spec ? spec.split(',').map((w) => w.trim()).filter(Boolean) : [WAL]);
 
 /** `YYYY-MM-DDTHH` */
 const hourStr = (ms: number): string => new Date(ms).toISOString().slice(0, 13);
@@ -180,7 +189,8 @@ async function firstHour(bucket: Bucket, feed: Feed, wal: string): Promise<numbe
 
 /** One run: hours old enough, oldest first across feeds, until the budget is spent. Returns what it did. */
 export async function run(bucket: Bucket, now: number, budget = BUDGET, wal = WAL): Promise<string[]> {
-	const stored = await bucket.get(STATE_KEY);
+	const key = stateKey(wal);
+	const stored = await bucket.get(key);
 	const state: State = stored ? JSON.parse(new TextDecoder().decode(await stored.arrayBuffer())) : { next: {} };
 	const next = new Map<Feed, number>();
 	for (const feed of FEEDS) {
@@ -191,7 +201,7 @@ export async function run(bucket: Bucket, now: number, budget = BUDGET, wal = WA
 	for (const [feed, why] of Object.entries(state.failed ?? {})) log.push(`${feed}: stopped (${why})`);
 	const failures: string[] = [];
 	let [spent, changed] = [0, false];
-	const save = () => bucket.put(STATE_KEY, JSON.stringify(state, null, 2), { httpMetadata: { contentType: 'application/json' } });
+	const save = () => bucket.put(key, JSON.stringify(state, null, 2), { httpMetadata: { contentType: 'application/json' } });
 	const fail = (feed: Feed, hour: number, why: string) => {
 		state.failed = { ...state.failed, [feed]: `${hourStr(hour)}: ${why}`.slice(0, 1000) };
 		delete state.trying?.[feed];
@@ -231,12 +241,22 @@ export async function run(bucket: Bucket, now: number, budget = BUDGET, wal = WA
 	} finally {
 		if (changed) await save();
 	}
-	if (failures.length) throw new Error(`Compacting failed, so those feeds stopped (${STATE_KEY}): ${failures.join(' | ')}`);
+	if (failures.length) throw new Error(`Compacting failed, so those feeds stopped (${key}): ${failures.join(' | ')}`);
 	return log;
 }
 
 export default {
-	async scheduled(event, { BUCKET }): Promise<void> {
-		for (const line of await run(BUCKET, event.scheduledTime)) console.log(line);
+	async scheduled(event, { BUCKET, WALS }): Promise<void> {
+		// One folder's failure doesn't hold up the others
+		const errors: unknown[] = [];
+		for (const wal of walsOf(WALS)) {
+			try {
+				for (const line of await run(BUCKET, event.scheduledTime, BUDGET, wal)) console.log(`${wal}${line}`);
+			} catch (e) {
+				errors.push(e);
+			}
+		}
+		if (errors.length === 1) throw errors[0];
+		if (errors.length) throw new AggregateError(errors, errors.map(String).join(' | '));
 	},
 } satisfies ExportedHandler<Env>;

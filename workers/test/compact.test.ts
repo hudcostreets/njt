@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { readBundle, sha256, type Snapshot } from '../lib/bundle';
-import { bundleKey } from '../lib/keys';
-import { type Bucket, compact, CUTOFF_MS, plan, run, type State, STATE_KEY } from '../compact/index';
+import { bundleKey, ferryWal, WAL } from '../lib/keys';
+import { type Bucket, compact, CUTOFF_MS, plan, run, type State, STATE_KEY, stateKey, walsOf } from '../compact/index';
 import { bundle, tripSnapshots } from './helpers';
 
 interface Stored {
@@ -42,7 +42,7 @@ class FakeBucket implements Bucket {
 	}
 
 	keys = () => [...this.objects.keys()].sort();
-	state = (): State => JSON.parse(new TextDecoder().decode(this.objects.get(STATE_KEY)!.data));
+	state = (key = STATE_KEY): State => JSON.parse(new TextDecoder().decode(this.objects.get(key)!.data));
 }
 
 const all = async <T>(gen: AsyncIterable<T>): Promise<T[]> => {
@@ -155,6 +155,24 @@ describe('run', () => {
 	const later = SNAPSHOTS.map((s) => ({ ...s, key: s.key.replace('/21', '/22'), uploaded: s.uploaded + 3_600_000 }));
 	const LATER = bundleKey('trips', H + 3_600_000);
 	const ripe = (hour: number) => hour + 3_600_000 + CUTOFF_MS;
+
+	test('a ferry operator\'s folder, with its own place, apart from NJT\'s', async () => {
+		const wal = ferryWal('nyww');
+		const ferry = SNAPSHOTS.map((s) => ({ ...s, key: s.key.replace(WAL, wal) }));
+		const b = new FakeBucket([...SNAPSHOTS, ...ferry]);
+		await run(b, ripe(H), undefined, wal);
+		const FERRY_STATE = 'state/compact/ferries-nyww-wal.json';
+		expect(stateKey(wal)).toBe(FERRY_STATE);
+		expect(b.keys()).toEqual([...KEYS, FERRY_STATE, bundleKey('trips', H, wal)].sort());
+		expect(b.state(FERRY_STATE)).toEqual({ next: { trips: '2026-12-20T22' }, trying: {} });
+		expect(await read(b, bundleKey('trips', H, wal))).toEqual(ferry);
+	});
+
+	test('`WALS`: NJT\'s folder when unset, else the folders listed', () => {
+		expect([walsOf(), walsOf(''), walsOf('wal/, ferries/nyww/wal/,ferries/nycferry/wal/')]).toEqual([
+			['wal/'], ['wal/'], ['wal/', 'ferries/nyww/wal/', 'ferries/nycferry/wal/'],
+		]);
+	});
 
 	test('hours old enough, from the first, then from where it got to; again, nothing', async () => {
 		const b = new FakeBucket([...SNAPSHOTS, ...later]);
