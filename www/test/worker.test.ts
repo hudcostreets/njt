@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 
 // `og.ts` draws the cards; these tests only need its titles
 vi.mock('workers-og', () => ({ ImageResponse: Response }))
-const { filesStore, forCache, fromCache, liveTracks, mapView, ogMeta, scheduleResponse, serveAsset, siteData } = await import('../worker/index')
+const { filesStore, forCache, fromCache, liveTracks, mapView, ogMeta, scheduleResponse, serveAsset, shapesStore, siteData } = await import('../worker/index')
 const { transit_realtime: rt } = (await import('gtfs-realtime-bindings')).default
 const { decodeTracks } = await import('../../workers/lib/tracks')
+const { encodePolyline } = await import('../../workers/lib/shapes')
+const { gzipSync } = await import('node:zlib')
 
 const meta = (path: string) => {
   const { title, image, noindex } = ogMeta(new URL(path, 'https://njt.hccs.dev'), 'v1')
@@ -227,6 +229,57 @@ describe('/api/live', () => {
       ],
     })
     expect(read).toEqual([key(t0 + 168)])
+  })
+})
+
+describe('/api/live along route shapes', () => {
+  const NOW = Date.parse('2026-12-27T15:20:00Z')
+  const from = NOW / 1000 - 300
+  // Route 22 heads north up -74.05, then turns east at 40.7005
+  const product = {
+    shapes: { s1: encodePolyline([40.699, 40.7005, 40.7005], [-74.05, -74.05, -74.048]) },
+    trips: { '22-1': 's1' },
+  }
+  const snapshot = (ts: number, lat: number, lon: number) => rt.FeedMessage.encode({
+    header: { gtfsRealtimeVersion: '2.0', timestamp: ts },
+    entity: [{ id: '9', vehicle: { trip: { tripId: '22-1', routeId: '22', startTime: '10:00:00' }, position: { latitude: lat, longitude: lon }, timestamp: ts, vehicle: { id: '9' } } }],
+  }).finish()
+  const objects = new Map<string, { body: Uint8Array, uploaded: Date }>([
+    ['static/bus-g2/V1.zip', { body: new Uint8Array(), uploaded: new Date(NOW - 86_400_000) }],
+    ['derived/shapes/v1/V1.json.gz', { body: gzipSync(JSON.stringify(product)), uploaded: new Date(NOW - 86_000_000) }],
+    // Either side of the corner: a straight line between them cuts it
+    [`wal/vehicles/2026-12-27/151520Z-22222222.pb`, { body: snapshot(from + 20, 40.6995, -74.05), uploaded: new Date(NOW) }],
+    [`wal/vehicles/2026-12-27/151540Z-22222222.pb`, { body: snapshot(from + 40, 40.7005, -74.0494), uploaded: new Date(NOW) }],
+  ])
+  const listed: string[] = []
+  const bucket = {
+    async list({ prefix, startAfter }: { prefix: string, startAfter?: string }) {
+      listed.push(prefix)
+      const keys = [...objects.keys()].filter(k => k.startsWith(prefix) && (!startAfter || k > startAfter)).sort()
+      return { objects: keys.map(key => ({ key, uploaded: objects.get(key)!.uploaded })), truncated: false }
+    },
+    async get(key: string) {
+      const o = objects.get(key)
+      return o ? { arrayBuffer: async () => new Uint8Array(o.body).buffer } : null
+    },
+  } as unknown as R2Bucket
+  const points = (buf: Uint8Array) => {
+    const { offsets, times, positions } = decodeTracks(buf)
+    return [...times.subarray(offsets[0], offsets[1])].map((t, k) => [t, +positions[2 * k + 1].toFixed(4), +positions[2 * k].toFixed(4)])
+  }
+  it('follows the bus\'s route around the corner, listing versions only every few minutes', async () => {
+    let clock = NOW
+    const shapes = shapesStore(bucket, () => clock)
+    expect(points(await liveTracks(bucket, NOW, shapes))).toEqual([[20, 40.6995, -74.05], [34, 40.7005, -74.05], [40, 40.7005, -74.0494]])
+    expect(listed).toEqual(['wal/vehicles/', 'static/bus-g2/', 'derived/shapes/v1/'])
+    listed.length = 0
+    clock += 60_000
+    await liveTracks(bucket, NOW, shapes)
+    expect(listed).toEqual(['wal/vehicles/'])
+    listed.length = 0
+    clock += 5 * 60_000
+    await liveTracks(bucket, NOW, shapes)
+    expect(listed).toEqual(['wal/vehicles/', 'static/bus-g2/', 'derived/shapes/v1/'])
   })
 })
 

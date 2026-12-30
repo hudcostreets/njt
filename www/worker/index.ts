@@ -25,6 +25,7 @@ import type { TracksIndex } from '../src/lib/replay'
 import { DATA_FILES, DATA_INDEX, type DataFile } from '../src/lib/dataFiles'
 import { FEEDS, minuteStr, parseTracksKey, SCHEDULE_INDEX, scheduleKey, SCHEDULE_PRODUCTS, type ScheduleProduct, TRACKS_PREFIX, tracksKey, walFrom } from '../../workers/lib/keys'
 import { type Fix, parseHeader, readVehicles } from '../../workers/lib/gtfsrt'
+import { shapesFor, type ShapesStore } from '../../workers/lib/shapes'
 import { encodeTracks, LEAD_S, TrackBuilder } from '../../workers/lib/tracks'
 import type { Built } from '../../workers/schedule/build'
 import type { Tick } from '../../workers/lib/tick'
@@ -201,12 +202,39 @@ export interface Snapshots {
   get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>
 }
 
+/** How long an isolate keeps its listing of schedule versions and their shapes: a new version comes about weekly */
+const SHAPES_LISTING_MS = 5 * 60_000
+const shapesListings = new Map<string, { at: number, objects: { key: string, uploaded: number }[] }>()
+
+/** Route shapes for `liveTracks`, from R2 (`njt-schedule`'s shapes products), with listings kept `SHAPES_LISTING_MS` */
+export function shapesStore(bucket: R2Bucket, clock = Date.now): ShapesStore {
+  return {
+    async list(prefix) {
+      const kept = shapesListings.get(prefix)
+      if (kept && clock() - kept.at < SHAPES_LISTING_MS) return kept.objects
+      const objects: { key: string, uploaded: number }[] = []
+      let cursor: string | undefined
+      do {
+        const page = await bucket.list({ prefix, cursor })
+        objects.push(...page.objects.map(o => ({ key: o.key, uploaded: o.uploaded.getTime() })))
+        cursor = page.truncated ? page.cursor : undefined
+      } while (cursor)
+      shapesListings.set(prefix, { at: clock(), objects })
+      return objects
+    },
+    async get(key) {
+      const obj = await bucket.get(key)
+      return obj && new Uint8Array(await obj.arrayBuffer())
+    },
+  }
+}
+
 /** Snapshots already read, kept between requests that reach the same isolate, so that each reads only the newest */
 const decoded = new Map<string, { ts: number, fixes: Fix[] }>()
 
 /** The last `LIVE_S` seconds of bus movement, as a tracks file (`../../workers/lib/tracks.ts`), from the newest raw
- *  snapshots (`wal/vehicles/`, about four a minute) */
-export async function liveTracks(bucket: Snapshots, now = Date.now()): Promise<Uint8Array> {
+ *  snapshots (`wal/vehicles/`, about four a minute); with `shapes`, each bus follows its trip's route between reports */
+export async function liveTracks(bucket: Snapshots, now = Date.now(), shapes?: ShapesStore): Promise<Uint8Array> {
   const from = Math.floor(now / 1000) - LIVE_S
   // Some 20 keys, so one page
   const { objects } = await bucket.list({ prefix: WAL_VEHICLES, startAfter: walFrom('vehicles', from * 1000) })
@@ -214,17 +242,20 @@ export async function liveTracks(bucket: Snapshots, now = Date.now()): Promise<U
   const wanted = new Set(keys)
   for (const key of decoded.keys()) if (!wanted.has(key)) decoded.delete(key)
   const missing = keys.filter(key => !decoded.has(key))
-  // In batches: a Worker may only have 6 requests open at once
-  for (let i = 0; i < missing.length; i += 6) {
-    await Promise.all(missing.slice(i, i + 6).map(async key => {
-      const obj = await bucket.get(key)
-      if (!obj) throw new Error(`Snapshot vanished: ${key}`)
-      const buf = new Uint8Array(await obj.arrayBuffer())
-      decoded.set(key, { ts: parseHeader(buf).timestamp, fixes: [...readVehicles(buf)] })
-    }))
+  const read = async () => {
+    // In batches: a Worker may only have 6 requests open at once
+    for (let i = 0; i < missing.length; i += 6) {
+      await Promise.all(missing.slice(i, i + 6).map(async key => {
+        const obj = await bucket.get(key)
+        if (!obj) throw new Error(`Snapshot vanished: ${key}`)
+        const buf = new Uint8Array(await obj.arrayBuffer())
+        decoded.set(key, { ts: parseHeader(buf).timestamp, fixes: [...readVehicles(buf)] })
+      }))
+    }
   }
+  const [found] = await Promise.all([shapes ? shapesFor(shapes, now) : null, read()])
   // It keeps reports from `LEAD_S` before the "hour" it's given
-  const builder = new TrackBuilder(from + LEAD_S)
+  const builder = new TrackBuilder(from + LEAD_S, found?.shapes)
   for (const key of keys) {
     const { ts, fixes } = decoded.get(key)!
     builder.add(ts, fixes)
@@ -402,7 +433,7 @@ export default {
     }
     if (url.pathname === '/api/live') {
       // New snapshots arrive about every 15 seconds
-      return cached(request, ctx, async () => gzipped(await liveTracks(env.BUCKET), { 'cache-control': 'public, max-age=5', ...ANY_SITE }))
+      return cached(request, ctx, async () => gzipped(await liveTracks(env.BUCKET, Date.now(), shapesStore(env.BUCKET)), { 'cache-control': 'public, max-age=5', ...ANY_SITE }))
     }
     if (url.pathname === SCHEDULE_API || url.pathname.startsWith(`${SCHEDULE_API}/`)) {
       return cached(request, ctx, async () => await scheduleResponse(env.BUCKET, url.pathname) ?? new Response('Not found\n', { status: 404, headers: ANY_SITE }))
