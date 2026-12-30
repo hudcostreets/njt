@@ -135,7 +135,7 @@ describe('TrackBuilder with shapes', () => {
 	test("draws a trip along its shape's corner, and simplifies it as before", () => {
 		// The bus slows after 20 s, so that report stays
 		expect(build({ shape: (trip) => (trip === '26921041' ? L : undefined) })).toEqual({
-			tracks: [{ vehicle: '5712', route: '87', start: '16:30:00', points: [[0, 100, 0], [10, 200, 0], [20, 200, 100], [40, 200, 160]] }],
+			tracks: [{ vehicle: '5712', route: '87', start: '16:30:00', trip: '26921041', points: [[0, 100, 0], [10, 200, 0], [20, 200, 100], [40, 200, 160]] }],
 			snapped: { yes: 1, no: 0 },
 		});
 	});
@@ -143,7 +143,7 @@ describe('TrackBuilder with shapes', () => {
 	test('leaves a trip with no shape as it was', () => {
 		const plain = build();
 		expect(plain).toEqual({
-			tracks: [{ vehicle: '5712', route: '87', start: '16:30:00', points: [[0, 100, 3], [20, 203, 100], [40, 203, 160]] }],
+			tracks: [{ vehicle: '5712', route: '87', start: '16:30:00', trip: '26921041', points: [[0, 100, 3], [20, 203, 100], [40, 203, 160]] }],
 			snapped: { yes: 0, no: 0 },
 		});
 		expect(build({ shape: () => undefined })).toEqual({ tracks: plain.tracks, snapped: { yes: 0, no: 1 } });

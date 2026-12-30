@@ -7,7 +7,7 @@ import { coverage, defaultStart, nextCovered, PARKED, scrubTime, serviceOf, spee
 const HOUR = 1797717600
 // About 111 m per .001° of latitude
 const north = (vehicle: string, ...points: [t: number, millidegrees: number][]): Track =>
-  ({ vehicle, route: '87', start: '17:00:00', points: points.map(([t, d]) => [HOUR + t, 40.7 + d / 1000, -74.05]) })
+  ({ vehicle, route: '87', start: '17:00:00', trip: `${vehicle}-1700`, points: points.map(([t, d]) => [HOUR + t, 40.7 + d / 1000, -74.05]) })
 const hour = (...tracks: Track[]) => withSpeeds(decodeTracks(encodeTracks(tracks, HOUR)))
 
 // `headsAt` is tk-replay's, tested there. This checks that njt's hours go in as they are: their `vehicles` say which
@@ -17,7 +17,7 @@ describe('headsAt, on an hour of tracks', () => {
     // Bus 1's second trip starts where its first ends, at 100
     const trips = hour(
       north('1', [0, 0], [100, 10]),
-      { ...north('1', [100, 10], [130, 13]), start: '17:30:00' },
+      { ...north('1', [100, 10], [130, 13]), start: '17:30:00', trip: '1-1730' },
       north('2', [0, 0], [50, 5]),
     )
     const held = (t: number) => {

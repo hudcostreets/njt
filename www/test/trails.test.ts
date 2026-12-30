@@ -19,7 +19,7 @@ function hour(tracks: { vehicle: string, route?: string, start: number, points: 
     }
   })
   return {
-    from: FROM, vehicles: tracks.map(t => t.vehicle), routes: tracks.map(t => t.route ?? '1'), starts: tracks.map(() => '08:00:00'),
+    from: FROM, vehicles: tracks.map(t => t.vehicle), routes: tracks.map(t => t.route ?? '1'), starts: tracks.map(() => '08:00:00'), trips: tracks.map(() => null),
     offsets, times, positions, speeds, bins: new Uint8Array(n),
   }
 }

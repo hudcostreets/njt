@@ -22,8 +22,9 @@ export const BIN_S = 300;
 /**
  * What a built hour's file was made with (its `rev` metadata): files without it, or with an older one, are built again.
  * 2: tracks follow their trips' shapes (`shapes.ts`).
+ * 3: each track names its trip (`trip_id`), so it can be matched to the trip's shape after the fact.
  */
-export const TRACKS_REV = 2;
+export const TRACKS_REV = 3;
 
 /** A bus that goes quiet for longer than this disappears, rather than gliding to wherever it turns up */
 const MAX_GAP_S = 150;
@@ -49,14 +50,16 @@ export interface Track {
 	route: string;
 	/** The trip's scheduled start, `HH:MM:SS` */
 	start: string;
+	/** The trip's `trip_id` */
+	trip: string;
 	points: Point[];
 }
 
 interface Header {
 	/** Epoch seconds that the points' times count from */
 	from: number;
-	/** [vehicle, route, start, number of points] */
-	tracks: [string, string, string, number][];
+	/** [vehicle, route, start, number of points, trip]; files before `TRACKS_REV` 3 have no trip */
+	tracks: [string, string, string, number, string?][];
 }
 
 export const meters = ([, lat1, lon1]: Point, [, lat2, lon2]: Point): number =>
@@ -211,7 +214,7 @@ export class TrackBuilder {
 					const shape = this.shapes && trip ? this.shapes.shape(trip) : undefined;
 					if (this.shapes) this.snapped[shape ? 'yes' : 'no']++;
 					const kept = simplify(shape ? snapTrack(points, shape) : points);
-					yield { vehicle, route, start, points: kept.map(([t, lat, lon]) => [t, lat, lon]) };
+					yield { vehicle, route, start, trip, points: kept.map(([t, lat, lon]) => [t, lat, lon]) };
 					i = j;
 				}
 			}
@@ -247,8 +250,8 @@ class Varints {
 export function encodeTracks(tracks: Iterable<Track>, from: number): Uint8Array {
 	const header: Header = { from, tracks: [] };
 	const columns = [new Varints(), new Varints(), new Varints()] as const;
-	for (const { vehicle, route, start, points } of tracks) {
-		header.tracks.push([vehicle, route, start, points.length]);
+	for (const { vehicle, route, start, trip, points } of tracks) {
+		header.tracks.push([vehicle, route, start, points.length, trip]);
 		let last = [from, 0, 0];
 		for (const [t, lat, lon] of points) {
 			if (t < last[0]) throw new Error(`Time went backwards: ${t} after ${last[0]}`);
@@ -280,6 +283,8 @@ export interface DecodedTracks {
 	vehicles: string[];
 	routes: string[];
 	starts: string[];
+	/** Each track's `trip_id`; null in files from before `TRACKS_REV` 3 */
+	trips: (string | null)[];
 	/** Track `i`'s points are `offsets[i]` to `offsets[i + 1]` */
 	offsets: Uint32Array;
 	times: Float32Array;
@@ -321,5 +326,14 @@ export function decodeTracks(buf: Uint8Array): DecodedTracks {
 		}
 	}
 	if (pos !== buf.length) throw new Error(`${buf.length - pos} bytes left over`);
-	return { from, vehicles: tracks.map((t) => t[0]), routes: tracks.map((t) => t[1]), starts: tracks.map((t) => t[2]), offsets, times, positions };
+	return {
+		from,
+		vehicles: tracks.map((t) => t[0]),
+		routes: tracks.map((t) => t[1]),
+		starts: tracks.map((t) => t[2]),
+		trips: tracks.map((t) => t[4] ?? null),
+		offsets,
+		times,
+		positions,
+	};
 }

@@ -18,7 +18,7 @@ function hour(tracks: { route: string, points: [t: number, lng: number, lat: num
     bins[offsets[i] + k] = parked ? PARKED : 0
   }))
   return {
-    from: FROM, vehicles: tracks.map((_, i) => `${i}`), routes: tracks.map(t => t.route), starts: tracks.map(() => '08:00:00'),
+    from: FROM, vehicles: tracks.map((_, i) => `${i}`), routes: tracks.map(t => t.route), starts: tracks.map(() => '08:00:00'), trips: tracks.map(() => null),
     offsets, times, positions, speeds: new Float32Array(n), bins,
   }
 }

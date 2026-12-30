@@ -58,6 +58,20 @@ describe('simplify', () => {
 });
 
 const HOUR = 1797717600;
+
+/** The same file as a builder before `TRACKS_REV` 3 wrote it: header entries `[vehicle, route, start, n]` */
+function withoutTrips(buf: Uint8Array): Uint8Array {
+	const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+	const end = 8 + view.getUint32(4, true);
+	const header = JSON.parse(new TextDecoder().decode(buf.subarray(8, end))) as { from: number; tracks: unknown[][] };
+	const json = new TextEncoder().encode(JSON.stringify({ ...header, tracks: header.tracks.map((t) => t.slice(0, 4)) }));
+	const out = new Uint8Array(8 + json.length + buf.length - end);
+	out.set(buf.subarray(0, 4));
+	new DataView(out.buffer).setUint32(4, json.length, true);
+	out.set(json, 8);
+	out.set(buf.subarray(end), 8 + json.length);
+	return out;
+}
 const fix = (t: number, millidegrees: number, trip = 'x', route = '87'): Fix =>
 	({ vehicle: '5712', route, trip, start: '17:00:00', t: HOUR + t, lat: 40.7 + millidegrees / 1000, lon: -74.05 });
 
@@ -74,8 +88,8 @@ describe('TrackBuilder', () => {
 		const point = (t: number, d: number) => [HOUR + t, 40.7 + d / 1000, -74.05];
 		expect({ tracks: [...builder.tracks()], counts: builder.counts() }).toEqual({
 			tracks: [
-				{ vehicle: '5712', route: '87', start: '17:00:00', points: [point(-12, 0), point(4, 1), point(36, 4)] },
-				{ vehicle: '5712', route: '86', start: '17:00:00', points: [point(36, 4), point(52, 5)] },
+				{ vehicle: '5712', route: '87', start: '17:00:00', trip: 'x', points: [point(-12, 0), point(4, 1), point(36, 4)] },
+				{ vehicle: '5712', route: '86', start: '17:00:00', trip: 'y', points: [point(36, 4), point(52, 5)] },
 			],
 			counts: [1, 1, null, null, null, null, null, null, null, null, null, null],
 		});
@@ -84,21 +98,30 @@ describe('TrackBuilder', () => {
 
 describe('encodeTracks', () => {
 	const tracks: Track[] = [
-		{ vehicle: '5712', route: '87', start: '17:00:00', points: [[HOUR + 5, 40.72345, -74.06789], [HOUR + 905, 40.71, -73.99]] },
-		{ vehicle: '1618', route: '504', start: '24:10:00', points: [[HOUR, 39.36135, -74.43912], [HOUR + 16, 39.36135, -74.43912]] },
+		{ vehicle: '5712', route: '87', start: '17:00:00', trip: '26921041', points: [[HOUR + 5, 40.72345, -74.06789], [HOUR + 905, 40.71, -73.99]] },
+		{ vehicle: '1618', route: '504', start: '24:10:00', trip: '26700112', points: [[HOUR, 39.36135, -74.43912], [HOUR + 16, 39.36135, -74.43912]] },
 	];
+	const decoded = (buf: Uint8Array) => {
+		const { times, positions, offsets, ...rest } = decodeTracks(buf);
+		return { ...rest, offsets: [...offsets], times: [...times], positions: [...positions].map((x) => +x.toFixed(5)) };
+	};
+	const expected = {
+		from: HOUR,
+		vehicles: ['5712', '1618'],
+		routes: ['87', '504'],
+		starts: ['17:00:00', '24:10:00'],
+		trips: ['26921041', '26700112'],
+		offsets: [0, 2, 4],
+		times: [5, 905, 0, 16],
+		positions: [-74.06789, 40.72345, -73.99, 40.71, -74.43912, 39.36135, -74.43912, 39.36135],
+	};
 
 	test('round-trips through decodeTracks', () => {
-		const { times, positions, offsets, ...rest } = decodeTracks(encodeTracks(tracks, HOUR));
-		expect({ ...rest, offsets: [...offsets], times: [...times], positions: [...positions].map((x) => +x.toFixed(5)) }).toEqual({
-			from: HOUR,
-			vehicles: ['5712', '1618'],
-			routes: ['87', '504'],
-			starts: ['17:00:00', '24:10:00'],
-			offsets: [0, 2, 4],
-			times: [5, 905, 0, 16],
-			positions: [-74.06789, 40.72345, -73.99, 40.71, -74.43912, 39.36135, -74.43912, 39.36135],
-		});
+		expect(decoded(encodeTracks(tracks, HOUR))).toEqual(expected);
+	});
+
+	test('a file from before trip ids (`TRACKS_REV` 2) decodes, with no trips', () => {
+		expect(decoded(withoutTrips(encodeTracks(tracks, HOUR)))).toEqual({ ...expected, trips: [null, null] });
 	});
 
 	test('a cut-off file is rejected', () => {
