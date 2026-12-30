@@ -11,7 +11,7 @@ import { ColorKeys, ReplayMap } from '../components/ReplayMap'
 import { canMakeVideos, MovieFoot, VideoButton, VideoMaker } from '../components/DownloadVideo'
 import { Timeline } from '../components/Timeline'
 import { replayView } from '../lib/countyView'
-import { hourQuery, useCoverage, useGrowing, useLive } from '../lib/data'
+import { hourQuery, useCoverage, useLive, useVersions } from '../lib/data'
 import { clock, clockSeconds, dayEnd, dayStart, decodeEt, encodeEt, etDay, longDay, shortDay } from '../lib/et'
 import { CATCH_UP_S, HOLD_S, liveT, nowS, STALE_S, TRAIL_S as LIVE_TRAIL_S } from '../lib/live'
 import { RATES, rateLabel, rateParam, stepRate } from '../lib/rates'
@@ -141,7 +141,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   // and is the same function throughout, as a new one restarts the clock's loop
   const ready = useCallback((t: number) => loaded.current === hourOf(t) || nextCovered(covered, t) !== t, [covered])
   const next = useCallback((t: number) => nextCovered(covered, t), [covered])
-  // The end of the replay's data, which grows every five minutes (`useGrowing`); recent enough, playing past it goes live
+  // The end of the replay's data, which grows every five minutes (`useVersions`); recent enough, playing past it goes live
   const end = newestCovered(covered)
   const caughtUp = useCallback(() => end !== null && nowS() - end < CATCH_UP_S, [end])
   const goLive = useCallback(() => {
@@ -164,16 +164,16 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   const showsLive = live && hoverT === null
   const hour = hourOf(shown)
   const has = showsLive ? !!liveData.data : nextCovered(covered, shown) === shown
-  const { data: growing } = useGrowing()
-  const { data: hourData, error: hourError } = useQuery({ ...hourQuery(hour, growing?.get(hour)), enabled: has && !showsLive })
+  const { data: versions } = useVersions()
+  const { data: hourData, error: hourError } = useQuery({ ...hourQuery(hour, versions?.get(hour)), enabled: has && !showsLive })
   const data = showsLive ? liveData.data : hourData
   const error = showsLive ? liveData.error : hourError
   useEffect(() => { loaded.current = hourData ? hour : null })
   const client = useQueryClient()
   const upcoming = nextCovered(covered, hour + HOUR_S)
   useEffect(() => {
-    if (upcoming !== null) void client.prefetchQuery(hourQuery(hourOf(upcoming), growing?.get(hourOf(upcoming))))
-  }, [client, upcoming, growing])
+    if (upcoming !== null) void client.prefetchQuery(hourQuery(hourOf(upcoming), versions?.get(hourOf(upcoming))))
+  }, [client, upcoming, versions])
   // Where `toggle` starts over from the beginning
   const finished = !live && nextCovered(covered, t + 60) === null
 
@@ -264,7 +264,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     }
     return hours
   }, [times, covered])
-  const clipData = useQueries({ queries: clipHours.map(h => hourQuery(h, growing?.get(h))), combine: allData })
+  const clipData = useQueries({ queries: clipHours.map(h => hourQuery(h, versions?.get(h))), combine: allData })
   const keyRoutes = useMemo(() => {
     if (times) {
       if (!clipData) return undefined

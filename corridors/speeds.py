@@ -25,8 +25,8 @@ import gzip
 import json
 import struct
 import sys
-from datetime import date, datetime, timedelta
-from functools import partial
+from datetime import UTC, date, datetime, timedelta
+from functools import cache, partial
 from math import cos, radians
 from pathlib import Path
 from urllib.error import HTTPError
@@ -124,16 +124,25 @@ def utc_hours(day: date, first: int, last: int) -> list[datetime]:
     return [datetime(day.year, day.month, day.day, h, tzinfo=ET).astimezone(ZoneInfo("UTC")) for h in range(first, last + 1)]
 
 
+@cache
+def revisions() -> dict[str, int]:
+    """Each hour's builder revision (`/api/tracks`' `rev`), by `YYYY-MM-DD/HH`, so a rebuilt hour is fetched again"""
+    with urlopen(Request(API, headers={"User-Agent": "njt-speeds"})) as r:
+        hours = json.load(r)["hours"]
+    return {f"{datetime.fromtimestamp(h['start'], UTC):%Y-%m-%d/%H}": h.get("rev", 1) for h in hours if "until" not in h}
+
+
 def hour_path(hour: datetime) -> Path:
-    return CACHE / f"{hour:%Y-%m-%d}" / f"{hour:%H}.bin"
+    rev = revisions().get(f"{hour:%Y-%m-%d/%H}", 1)
+    return CACHE / f"{hour:%Y-%m-%d}" / f"{hour:%H}.r{rev}.bin"
 
 
 def fetch_hour(hour: datetime) -> Path:
-    """Download one hour's file to `tmp/tracks/`, once"""
+    """Download one hour's file to `tmp/tracks/`, once per revision of it"""
     path = hour_path(hour)
     if path.exists():
         return path
-    url = f"{API}/{hour:%Y-%m-%d}/{hour:%H}"
+    url = f"{API}/{hour:%Y-%m-%d}/{hour:%H}?v=r{revisions().get(f'{hour:%Y-%m-%d/%H}', 1)}"
     try:
         with urlopen(Request(url, headers={"User-Agent": "njt-speeds"})) as r:
             data = r.read()

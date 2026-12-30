@@ -8,7 +8,7 @@ import type { Corridors } from './corridors'
 import { decodeTracks } from '../../../workers/lib/tracks'
 import type { HealthPayload } from './health'
 import { parsePathTrains, PATH_FROM, pathMoment, pathTrainsUrl } from './path'
-import { coverage, growing, withSpeeds, type Hour, type TracksIndex } from './replay'
+import { coverage, versions, withSpeeds, type Hour, type TracksIndex } from './replay'
 import { jerseyCity, type StopProps } from './ridership'
 
 async function getJson<T>(url: string): Promise<T> {
@@ -29,8 +29,8 @@ export const useHealth = () => useQuery({ queryKey: ['health'], queryFn: () => g
 const tracksIndex = { queryKey: ['tracks'], queryFn: () => getJson<TracksIndex>('/api/tracks'), refetchInterval: 60_000 }
 /** Average buses on the road, by five minutes, over everything there is to replay */
 export const useCoverage = () => useQuery({ ...tracksIndex, select: coverage })
-/** Hours still going (`growing`) */
-export const useGrowing = () => useQuery({ ...tracksIndex, select: growing })
+/** Each hour's version (`versions`) */
+export const useVersions = () => useQuery({ ...tracksIndex, select: versions })
 
 /** The last five minutes of bus movement (`/api/live`), refreshed as new positions arrive; only while `on` */
 export const useLive = (on: boolean) => useQuery({
@@ -45,14 +45,11 @@ export const useLive = (on: boolean) => useQuery({
   refetchInterval: 10_000,
 })
 
-/**
- * The hour of bus movement starting at `start` (epoch seconds); for an hour still going, as of `until` (`growing`), each
- * version its own URL, so that no cache holds an older one
- */
-export const hourQuery = (start: number, until?: number) => ({
-  queryKey: ['tracks', start, until ?? null],
+/** The hour of bus movement starting at `start` (epoch seconds), at `version` (`versions`): each version its own URL */
+export const hourQuery = (start: number, version?: string) => ({
+  queryKey: ['tracks', start, version ?? null],
   queryFn: async (): Promise<Hour> => {
-    const url = `/api/tracks/${new Date(start * 1000).toISOString().slice(0, 13).replace('T', '/')}${until === undefined ? '' : `?v=${until}`}`
+    const url = `/api/tracks/${new Date(start * 1000).toISOString().slice(0, 13).replace('T', '/')}${version === undefined ? '' : `?v=${version}`}`
     const res = await fetch(url)
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`)
     return withSpeeds(decodeTracks(new Uint8Array(await res.arrayBuffer())))

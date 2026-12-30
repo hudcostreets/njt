@@ -70,6 +70,8 @@ export interface TracksIndex {
     buses: (number | null)[]
     /** While the hour is still going: its newest positions' time, epoch seconds. Its file grows every five minutes. */
     until?: number
+    /** The builder's revision the file was made with (`njt-tracks`' `TRACKS_REV`); a rebuild with a newer one changes it */
+    rev?: number
   }[]
 }
 
@@ -158,8 +160,13 @@ export function coverage({ hours }: TracksIndex): Map<number, number> {
 }
 
 /** Hours still going, by their start: when each one's file was last added to (`until`) */
-export const growing = ({ hours }: TracksIndex): Map<number, number> =>
-  new Map(hours.flatMap(({ start, until }): [number, number][] => until === undefined ? [] : [[start, until]]))
+/**
+ * Each hour's version, for its URL: while it's still going, its newest positions' time; after, the revision it was built
+ * with. A cache then never serves an hour's older file, whether it grew or was rebuilt.
+ */
+export const versions = ({ hours }: TracksIndex): Map<number, string> =>
+  new Map(hours.flatMap(({ start, until, rev }): [number, string][] =>
+    until !== undefined ? [[start, `${until}`]] : rev !== undefined ? [[start, `r${rev}`]] : []))
 
 /** The end of everything there is to replay, epoch seconds: the end of the newest five minutes; null for nothing */
 export function newestCovered(covered: Map<number, number>): number | null {

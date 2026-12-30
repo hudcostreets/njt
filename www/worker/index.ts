@@ -175,6 +175,7 @@ async function tracksIndex(bucket: R2Bucket, now = Date.now()): Promise<TracksIn
       start: parseTracksKey(key) / 1000,
       buses: JSON.parse(customMetadata!.buses) as (number | null)[],
       ...customMetadata!.until ? { until: Number(customMetadata!.until) } : {},
+      ...customMetadata!.rev ? { rev: Number(customMetadata!.rev) } : {},
     })))
     if (!page.truncated) return { hours }
     cursor = page.cursor
