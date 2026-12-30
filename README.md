@@ -5,7 +5,7 @@
 Kitchen-sink for exploring NJ Transit data (bus, light rail, commuter rail).
 
 ## Site
-[`www/`](www): a live map of every bus and PATH train (about a minute behind; the trains from [pa.hccs.dev]'s [`/api/live/trains`][pa-trains]), a map of how often buses run and where people ride, a route map with every route side by side, a replay of where every bus went, a [list of NJ TRANSIT and PATH data by mode][data page] (here and elsewhere), a browser for the archive and the cleaned files, and the archive's health. Vite + React, served by a Cloudflare Worker that also draws the link-preview cards.
+[`www/`](www): a live map of every bus and PATH train (about a minute behind; the trains from [pa.hccs.dev]'s [`/api/live/trains`][pa-trains]), a map of how often buses run, how fast they really go and where people ride, a route map with every route side by side, a replay of where every bus went, a [list of NJ TRANSIT and PATH data by mode][data page] (here and elsewhere), a browser for the archive and the cleaned files, and the archive's health. Vite + React, served by a Cloudflare Worker that also draws the link-preview cards.
 
 ```bash
 cd www && pnpm install
@@ -28,7 +28,7 @@ Any site or script can read these from `https://njt.hccs.dev`:
 
 | Address | What |
 |---|---|
-| [`/data/corridors.geojson`](https://njt.hccs.dev/data/corridors.geojson) | scheduled buses an hour on each Hudson County street, by direction and time of day ([about](#bus-frequency-map)) |
+| [`/data/corridors.geojson`](https://njt.hccs.dev/data/corridors.geojson) | scheduled buses an hour on each Hudson County street, by direction and time of day, and how fast buses really went there ([about](#bus-frequency-map)) |
 | [`/data/stops.geojson`](https://njt.hccs.dev/data/stops.geojson), [`/data/routes.json`](https://njt.hccs.dev/data/routes.json) | riders by stop, and by route and month ([about](ridership/README.md)) |
 | [`/data/stops.csv`](https://njt.hccs.dev/data/stops.csv), [`/data/routes.csv`](https://njt.hccs.dev/data/routes.csv) | the same as flat tables: a row per stop and route, and per route and month |
 | [`/catalog.json`](https://njt.hccs.dev/catalog.json) | the [data page]'s list, for other sites' Data pages ([format][`tk-catalog`]): each dataset links to its row, `https://njt.hccs.dev/data#{id}` |
@@ -136,7 +136,8 @@ NY Waterway's and NYC Ferry's vendor, [Connexionz], publishes both operators' GT
 - The site's [`/routes`](https://njt.hccs.dev/routes) draws the same segments as one line per route, side by side where routes share a street, as a subway map does (`www/src/lib/routeMap.ts`).
 - `corridors.py build` regenerates `corridors.geojson`; `corridors.py top` ranks streets; `spot_check.sql` counts buses independently from the raw schedule.
 - `corridors.py riders` adds riders on board to Jersey City's segments, from the 2025 stop counts ([method and checks](ridership/README.md#riders-on-board-street-by-street-jersey-city)).
-- It shows scheduled service, not buses that actually ran, and only NJT's routes.
+- `corridors/speeds.py build` adds how fast buses really went on each segment, by time of day (`{period}_mph`, from `{period}_runs` buses), timed from the archive's bus movement ([`/api/tracks`](https://njt.hccs.dev/api/tracks)) on the weekdays it's given (`-d`; now Dec 21–23, 2026, the week before Christmas, the archive's first). Two lines across each segment, near its ends, time every bus that crosses both; stops, lights and traffic count, and a bus that stood still for 4 minutes or more (laid over) doesn't. `speeds.py top` ranks the slowest busy segments. It reads `tmp/tracks/`, downloading what's missing; rerunning gives a byte-identical file. Run it again after `corridors.py build`, as for `riders`.
+- Headways are scheduled service, not buses that actually ran, and only NJT's routes.
 
 ## Ridership
 [`ridership/`](ridership) turns three of the OPRA files into tidy data: ons and offs by stop (Jersey City 2025; Newark-area routes 2019) and riders by route and month statewide (2018–2023). Its README has the coverage, checks and known gaps.

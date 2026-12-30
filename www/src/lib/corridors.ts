@@ -3,7 +3,7 @@ import type { Feature, FeatureCollection, LineString } from 'geojson'
 
 export type Period = 'am' | 'md' | 'pm' | 'ev'
 export const PERIODS: readonly Period[] = ['am', 'md', 'pm', 'ev']
-export type ColorBy = 'headway' | 'mix'
+export type ColorBy = 'headway' | 'mix' | 'speed'
 
 export interface PeriodMeta { label: string, start: number, end: number }
 
@@ -57,6 +57,8 @@ export interface CorridorsMeta {
   frequent_min: number
   /** Where `riders` comes from; absent if `corridors.py riders` hasn't run */
   riders?: { source: string, schedule: string, service_day: string, routes: string[], uncounted_stops: string[], units: string }
+  /** Where `{period}_mph` comes from; absent if `speeds.py build` hasn't run */
+  speeds?: { source: string, days: string[], units: string, min_runs: number, passes: number }
 }
 
 export type Corridors = Omit<FeatureCollection<LineString, SegmentProps>, 'features'> & { features: Segment[], metadata: CorridorsMeta }
@@ -77,6 +79,11 @@ interface Measures {
   share: number
   mix: 'one' | 'dominant' | 'shared' | 'adds-up' | null
 }
+
+/** Average mph of the buses that passed in the period, stops included (`speeds.py`); null if too few did */
+export const mph = (p: SegmentProps, period: Period): number | null => (p[`${period}_mph`] as number | null | undefined) ?? null
+/** How many buses that average is from */
+export const runs = (p: SegmentProps, period: Period): number => (p[`${period}_runs`] as number | undefined) ?? 0
 
 export const key = (name: keyof Measures, { period, stopping }: View): string => `${period}_${name}${stopping ? '_s' : ''}`
 
@@ -136,6 +143,61 @@ export function busiestStreets(data: Corridors, view: View, maxHeadway = 15): Se
   }
   return [...best.values()].sort((a, b) => measure(b.properties, 'n', view) - measure(a.properties, 'n', view))
 }
+
+export interface SlowStreet {
+  street: string
+  dir: string
+  /** Average mph over the street's timed segments: their length over the time a bus takes on them */
+  mph: number
+  /** Length of those segments */
+  meters: number
+  /** Its slowest segment */
+  slowest: Segment
+}
+
+/** Each street and direction in the county, averaged over the segments where a bus comes at least every
+ *  `maxHeadway` minutes and has a speed, slowest first. Streets with less than `minMeters` of those are left out. */
+export function slowestStreets(data: Corridors, view: View, maxHeadway = 15, minMeters = 800): SlowStreet[] {
+  const streets = new Map<string, { meters: number, hours: number, slowest: Segment }>()
+  for (const f of data.features) {
+    const p = f.properties
+    const v = mph(p, view.period)
+    const hw = measure(p, 'hw', view)
+    if (!p.street || !p.in_county || v === null || hw === null || hw > maxHeadway) continue
+    const length = p.length_m as number
+    const id = `${p.street}|${p.dir}`
+    const held = streets.get(id)
+    if (!held) streets.set(id, { meters: length, hours: length / v, slowest: f })
+    else {
+      held.meters += length
+      held.hours += length / v
+      if (v < mph(held.slowest.properties, view.period)!) held.slowest = f
+    }
+  }
+  return [...streets.entries()]
+    .filter(([, s]) => s.meters >= minMeters)
+    .map(([id, s]) => {
+      const [street, dir] = id.split('|')
+      return { street, dir, mph: s.meters / s.hours, meters: s.meters, slowest: s.slowest }
+    })
+    .sort((a, b) => a.mph - b.mph)
+}
+
+/** "Dec 21–23, 2026" for a run of days; else how many, and the first and last ("3 weekdays, Dec 21 to Dec 28, 2026") */
+export function daysText(days: readonly string[]): string {
+  const at = (d: string) => new Date(`${d}T12:00:00Z`)
+  const first = at(days[0]), last = at(days[days.length - 1])
+  const md = (d: Date) => `${d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })} ${d.getUTCDate()}`
+  const [y0, y1] = [first.getUTCFullYear(), last.getUTCFullYear()]
+  if (days.length === 1) return `${md(first)}, ${y1}`
+  const run = days.every((d, i) => i === 0 || at(d).getTime() - at(days[i - 1]).getTime() === 864e5)
+  if (run && first.getUTCMonth() === last.getUTCMonth() && y0 === y1) return `${md(first)}–${last.getUTCDate()}, ${y1}`
+  const span = `${md(first)}${y0 === y1 ? '' : `, ${y0}`} to ${md(last)}, ${y1}`
+  return run ? span : `${days.length} weekdays, ${span}`
+}
+
+/** One decimal under 10 mph, whole numbers above */
+export const mphText = (v: number | null): string => v === null ? '–' : `${v < 10 ? v.toFixed(1) : Math.round(v)} mph`
 
 export function mixText(f: Segment, view: View, frequentMin: number): string {
   const top = measure(f.properties, 'top', view)

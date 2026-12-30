@@ -7,21 +7,25 @@ import { LiveBuses } from '../components/LiveBuses'
 import { Toggle } from '../components/Toggle'
 import { countyView } from '../lib/countyView'
 import {
-  BUCKETS, bucketIndex, busiestStreets, extent, hours, measure, MIXES, minutes, periodPhrase, PERIODS, RARE_LABEL,
-  type ColorBy, type Corridors, type Period, type Segment,
+  BUCKETS, bucketIndex, busiestStreets, daysText, extent, hours, measure, MIXES, minutes, mph, mphText, periodPhrase, PERIODS, RARE_LABEL,
+  slowestStreets, type ColorBy, type Corridors, type Period, type Segment,
 } from '../lib/corridors'
 import { useCorridors, useCounty, useStops } from '../lib/data'
 import type { Palette } from '../lib/palette'
 import { byStreet, crossStreet, titleCase, type Stop } from '../lib/ridership'
+import { SPEEDS, speedBin } from '../lib/speeds'
 import { useMode } from '../lib/useMode'
 
 const periodParam = codeParam<Period>('am', [['am', 'am'], ['md', 'md'], ['pm', 'pm'], ['ev', 'ev']])
-const colorParam = codeParam<ColorBy>('headway', [['headway', 'h'], ['mix', 'm']])
+const colorParam = codeParam<ColorBy>('headway', [['headway', 'h'], ['mix', 'm'], ['speed', 'v']])
 const showParam = codeParam<Show>('buses', [['buses', 'b'], ['riders', 'r'], ['both', 'br']])
 const viewParam = llzParam({ default: countyView() })
 
 const STREETS_SHOWN = 25
+const SLOWEST_SHOWN = 15
+const COLORS: readonly ColorBy[] = ['headway', 'mix', 'speed']
 const METHOD = 'https://github.com/hudcostreets/njt/blob/main/ridership/README.md#riders-on-board-street-by-street-jersey-city'
+const SPEED_METHOD = 'https://github.com/hudcostreets/njt/blob/main/corridors/speeds.py'
 
 function Swatch({ color, width, dashed }: { color: string, width: number, dashed?: boolean }) {
   return (
@@ -43,14 +47,20 @@ function Key({ colorBy, palette, stopping, show }: { colorBy: ColorBy, palette: 
       </div>
     )}
     {show !== 'riders' && <div className="map-key">
-      <b>{colorBy === 'mix' ? 'Where routes share a street' : 'A bus every… (each direction)'}</b>
+      <b>{colorBy === 'mix' ? 'Where routes share a street' : colorBy === 'speed' ? 'Average speed, stops included (each direction)' : 'A bus every… (each direction)'}</b>
       <ul>
         {colorBy === 'mix'
           ? <>
             {MIXES.map((m, i) => <li key={m.label}><Swatch color={palette.mix[i]} width={5} />{m.label}</li>)}
             <li><Swatch color={palette.rare} width={2} />{RARE_LABEL}</li>
           </>
-          : BUCKETS.map((b, i) => <li key={b.label}><Swatch color={palette.ramp[i]} width={b.width} />{b.label}</li>)}
+          : colorBy === 'speed'
+            ? <>
+              {SPEEDS.map((s, i) => <li key={s.label}><Swatch color={palette.speeds[i]} width={5} />{i ? `${s.label} mph` : s.label}</li>)}
+              <li><Swatch color={palette.rare} width={2} />Too few buses to time</li>
+              <li>Wider lines: more buses an hour</li>
+            </>
+            : BUCKETS.map((b, i) => <li key={b.label}><Swatch color={palette.ramp[i]} width={b.width} />{b.label}</li>)}
         {!stopping && <li><Swatch color="var(--text-muted)" width={4} dashed />Passing without stopping</li>}
         <li><Swatch color={palette.rail} width={2} />Trains and light rail</li>
       </ul>
@@ -81,12 +91,16 @@ function Loaded({ data, county }: { data: Corridors, county: NonNullable<ReturnT
   const view = useMemo(() => ({ period, stopping }), [period, stopping])
 
   const streets = useMemo(() => busiestStreets(data, view), [data, view])
+  const slow = useMemo(() => meta.speeds ? slowestStreets(data, view) : [], [data, view, meta.speeds])
+  const [allSlow, setAllSlow] = useState(false)
+  const timed = meta.speeds && daysText(meta.speeds.days)
   const most = streets.length ? measure(streets[0].properties, 'bph', view) : 0
-  const visit = useCallback((segment: Segment) => {
+  const visit = useCallback((segment: Segment, by?: ColorBy) => {
     if (show === 'riders') setShow('both')
+    if (by) setColorBy(by)
     jumpToSection('map')
     setFocus({ segment })
-  }, [show, setShow])
+  }, [show, setShow, setColorBy])
   const ridden = useMemo(() => stops.data && byStreet(stops.data), [stops.data])
   const visitStop = useCallback((stop: Stop) => {
     if (show === 'buses') setShow('both')
@@ -104,7 +118,7 @@ function Loaded({ data, county }: { data: Corridors, county: NonNullable<ReturnT
     }])),
     'map:show': { label: 'Show buses / riders / both', group: 'Map', keywords: ['ridership', 'layer'], defaultBindings: ['l'], handler: () => setShow(show === 'buses' ? 'both' : show === 'both' ? 'riders' : 'buses') },
     'map:stopping': { label: 'Count all buses / only those stopping', group: 'Map', defaultBindings: ['s'], handler: () => setStopping(!stopping) },
-    'map:color': { label: 'Color by headway / mix of routes', group: 'Map', defaultBindings: ['c'], handler: () => setColorBy(colorBy === 'mix' ? 'headway' : 'mix') },
+    'map:color': { label: 'Color by headway / mix of routes / speed', group: 'Map', keywords: ['speed', 'slow', 'fast', 'mph'], defaultBindings: ['c'], handler: () => setColorBy(COLORS[(COLORS.indexOf(colorBy) + 1) % COLORS.length]) },
     ...Object.fromEntries(streets.map(f => [`street:${f.id}`, {
       label: `${f.properties.street} (${f.properties.dir.toLowerCase()})`,
       group: 'Streets',
@@ -118,11 +132,13 @@ function Loaded({ data, county }: { data: Corridors, county: NonNullable<ReturnT
     <LiveBuses />
 
     <section id="map">
-      <h2>{show === 'riders' ? 'Where people ride' : 'How often the bus comes'}</h2>
+      <h2>{show === 'riders' ? 'Where people ride' : colorBy === 'speed' ? 'How fast the bus goes' : 'How often the bus comes'}</h2>
       <p className="chart-subtitle">
         {show === 'riders'
           ? 'Jersey City, NJ TRANSIT riders on an average weekday, April 2025: on board along each street, and getting on and off at each stop'
-          : <>Hudson County, all NJ TRANSIT routes on a street combined: {when} ({hours(meta.periods[period])})</>}
+          : colorBy === 'speed' && timed
+            ? <>Hudson County, every NJ TRANSIT bus timed along each street, stops and lights included: {when} ({hours(meta.periods[period])}), {timed}</>
+            : <>Hudson County, all NJ TRANSIT routes on a street combined: {when} ({hours(meta.periods[period])})</>}
       </p>
       <div className="map-controls">
         <Toggle
@@ -141,7 +157,7 @@ function Loaded({ data, county }: { data: Corridors, county: NonNullable<ReturnT
           />
           <Toggle
             legend="Color by" value={colorBy} onChange={setColorBy}
-            options={[{ value: 'headway', label: 'Headway' }, { value: 'mix', label: 'Mix of routes' }]}
+            options={[{ value: 'headway', label: 'Headway' }, { value: 'mix', label: 'Mix of routes' }, ...meta.speeds ? [{ value: 'speed' as const, label: 'Speed' }] : []]}
           />
         </>}
       </div>
@@ -190,6 +206,46 @@ function Loaded({ data, county }: { data: Corridors, county: NonNullable<ReturnT
       )}
     </section>
 
+    {meta.speeds && <section id="slowest">
+      <h2>Slowest streets</h2>
+      <p className="chart-subtitle">
+        Average speed of NJ TRANSIT buses along each street, over its stretches with a bus at least every 15 min (half a mile or more in all), stops and lights included: {when}, {timed}.
+        Longer bars, slower. Click a street to see its slowest stretch on the map.
+      </p>
+      <table className="streets">
+        <thead><tr><th scope="col">Street</th><th scope="col">Average speed</th></tr></thead>
+        <tbody>
+          {(allSlow ? slow : slow.slice(0, SLOWEST_SHOWN)).map(s => {
+            const at = s.slowest.properties
+            const where = extent(at) ?? (at.near ? `near ${at.near}` : null)
+            return (
+              <tr key={`${s.street}|${s.dir}`}>
+                <td className="street">
+                  <div>
+                    <button type="button" onClick={() => visit(s.slowest, 'speed')}>{s.street}</button>
+                    <small>
+                      {s.dir} · {(s.meters / 1609.34).toFixed(1)} mi timed · slowest {mphText(mph(at, period))}{where && `, ${where.replace(/^At /, 'at ')}`}
+                    </small>
+                  </div>
+                </td>
+                <td className="bar">
+                  <div>
+                    <span><i style={{ width: `${100 * slow[0].mph / s.mph}%`, background: palette.speeds[speedBin(s.mph)] }} /></span>
+                    <b>{mphText(s.mph)}</b>
+                  </div>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {slow.length > SLOWEST_SHOWN && (
+        <button type="button" className="more" onClick={() => setAllSlow(!allSlow)}>
+          {allSlow ? 'Show fewer' : `Show all ${slow.length}`}
+        </button>
+      )}
+    </section>}
+
     <section id="riders">
       <h2>Where people ride</h2>
       <p className="chart-subtitle">
@@ -232,6 +288,13 @@ function Loaded({ data, county }: { data: Corridors, county: NonNullable<ReturnT
         <b>&ldquo;A bus every&hellip;&rdquo;</b> is 60 minutes divided by buses per hour, as if they were evenly spaced. They aren&rsquo;t: routes that share
         a street are timed separately, so some arrive together. Click a street for the average wait its schedule really gives.
       </p>
+      {meta.speeds && timed && <p>
+        <b>Speed</b> comes from NJ TRANSIT&rsquo;s live bus positions, which we save about every 15 seconds. Each street segment has a line across it
+        near each end, and every bus that crossed both, on {timed}, was timed between them: {meta.speeds.passes.toLocaleString()} passes in all. A
+        segment&rsquo;s speed is the distance over the time, added up over all its buses, so stops, lights and traffic count, as they do for riders.
+        A bus that stood still for 4 minutes or more (laid over, mostly) isn&rsquo;t counted, and segments with fewer than {meta.speeds.min_runs} buses
+        timed get no speed. Those days were the week before Christmas, when traffic may be lighter than usual. <a href={SPEED_METHOD}>How it&rsquo;s done</a>.
+      </p>}
       <p>
         <b>Riders</b> come from a spreadsheet NJ TRANSIT released under New Jersey&rsquo;s public-records law: average daily ons and offs at
         613 Jersey City stops on 24 routes. Someone who rides one bus counts twice, once getting on and once getting off.

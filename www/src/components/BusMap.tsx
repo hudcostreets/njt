@@ -5,6 +5,7 @@ import type { FeatureCollection, Polygon } from 'geojson'
 import type { LLZ } from 'use-prms'
 import { BUCKETS, key, MIXES, RIDERS_MIN_PX, RIDERS_PER_PX, ZOOM_SCALE, type ColorBy, type Corridors, type Segment, type View } from '../lib/corridors'
 import { createMap } from '../lib/basemap'
+import { SPEEDS } from '../lib/speeds'
 import { focusToZoom } from '@rdub/deck-map'
 import type { Mode, Palette } from '../lib/palette'
 import type { Stop, Stops } from '../lib/ridership'
@@ -30,10 +31,18 @@ const atZoom = (make: (k: number) => ExpressionSpecification): NumberExpr =>
 const width = (view: View, extra = 0) => atZoom(k => step(view, BUCKETS.map(b => b.width * k + extra)))
 // Each direction sits to the right of the street's centerline, as traffic does
 const offset = (view: View) => atZoom(k => step(view, BUCKETS.map(b => b.width * k / 2 + .6)))
-const color = ({ view, colorBy, palette, frequentMin }: Look): ExpressionSpecification => colorBy === 'mix'
-  ? ['case', ['>', headway(view), frequentMin], palette.rare,
-    ['match', ['get', key('mix', view)], ...MIXES.flatMap((m, i) => [[...m.ids], palette.mix[i]]), palette.rare]] as unknown as ExpressionSpecification
-  : step(view, palette.ramp)
+// Average speed, slowest first; segments without one (too few buses timed) are gray
+const speedColor = ({ view, palette }: Look): ExpressionSpecification =>
+  ['step', ['coalesce', ['get', `${view.period}_mph`], -1], palette.rare,
+    0, palette.speeds[0], ...SPEEDS.slice(0, -1).flatMap((s, i) => [s.max, palette.speeds[i + 1]])] as unknown as ExpressionSpecification
+const color = (look: Look): ExpressionSpecification => {
+  const { view, colorBy, palette, frequentMin } = look
+  if (colorBy === 'speed') return speedColor(look)
+  return colorBy === 'mix'
+    ? ['case', ['>', headway(view), frequentMin], palette.rare,
+      ['match', ['get', key('mix', view)], ...MIXES.flatMap((m, i) => [[...m.ids], palette.mix[i]]), palette.rare]] as unknown as ExpressionSpecification
+    : step(view, palette.ramp)
+}
 
 // Riders on board: width is proportional to riders, down to a hairline; each direction sits right of the centerline, as the buses do
 const ridersPx = (k: number): ExpressionSpecification => ['max', RIDERS_MIN_PX * k, ['*', k / RIDERS_PER_PX, ['get', 'riders']]]
@@ -276,6 +285,7 @@ export function BusMap({ data, stops, county, view, colorBy, show, mode, palette
               view={view}
               palette={palette}
               show={show}
+              colorBy={colorBy}
               pinned={picked.pinned}
               onClose={close}
             />

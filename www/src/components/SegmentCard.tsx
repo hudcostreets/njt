@@ -1,8 +1,9 @@
 import {
-  bucketIndex, extent, measure, minutes, mixText, perHour, periodPhrase, PERIODS, titleOf,
-  type CorridorsMeta, type Segment, type View,
+  bucketIndex, daysText, extent, measure, minutes, mixText, mph, mphText, perHour, periodPhrase, PERIODS, runs, titleOf,
+  type ColorBy, type CorridorsMeta, type Segment, type View,
 } from '../lib/corridors'
 import type { Palette } from '../lib/palette'
+import { speedBin } from '../lib/speeds'
 import type { Show } from './BusMap'
 
 const ROUTES_SHOWN = 6
@@ -49,14 +50,49 @@ const ridersText = (p: Segment['properties']) => p.riders === undefined
   ? 'no rider counts'
   : `${p.riders_at_least ? 'at least ' : ''}${count(p.riders)} riders`
 
-/** One street segment, one direction: how often, by which routes, and at other times of day */
-export function SegmentCard({ segment, opposite, meta, view, palette, show, pinned, onClose }: {
+/** How often buses come at each time of day, and, if timed, how fast they go */
+function Times({ p, meta, view, mark }: { p: Segment['properties'], meta: CorridorsMeta, view: View, mark: boolean }) {
+  const on = (id: string) => mark && id === view.period ? 'on' : undefined
+  const timed = meta.speeds && PERIODS.some(id => mph(p, id) !== null)
+  return (
+    <table className="times">
+      <thead><tr><td />{PERIODS.map(id => <th key={id} scope="col" className={on(id)}>{meta.periods[id].label}</th>)}</tr></thead>
+      <tbody>
+        <tr><th scope="row">Every</th>{PERIODS.map(id => <td key={id} className={on(id)}>{minutes(measure(p, 'hw', { ...view, period: id }))}</td>)}</tr>
+        {timed && <tr><th scope="row">Speed</th>{PERIODS.map(id => <td key={id} className={on(id)}>{mphText(mph(p, id))}</td>)}</tr>}
+      </tbody>
+    </table>
+  )
+}
+
+/** How fast buses went here in the period, if enough were timed: the card's headline when the map is colored by speed */
+function Speed({ p, meta, view, palette }: { p: Segment['properties'], meta: CorridorsMeta, view: View, palette: Palette }) {
+  const speeds = meta.speeds
+  if (!speeds) return null
+  const v = mph(p, view.period)
+  const n = runs(p, view.period)
+  const when = `${periodPhrase(meta.periods[view.period])}, ${daysText(speeds.days)}`
+  if (v === null) return <p className="muted">{n ? `Only ${n} ${n === 1 ? 'bus' : 'buses'}` : 'No buses'} timed here, {when}: too few for a speed.</p>
+  return (
+    <div className="big">
+      <i style={{ background: palette.speeds[speedBin(v)] }} />
+      <div>
+        <b>{mphText(v)}</b>
+        <div className="muted">average, stops included: {n.toLocaleString()} buses timed, {when}</div>
+      </div>
+    </div>
+  )
+}
+
+/** One street segment, one direction: how often, by which routes, how fast, and at other times of day */
+export function SegmentCard({ segment, opposite, meta, view, palette, show, colorBy, pinned, onClose }: {
   segment: Segment
   opposite: Segment | null
   meta: CorridorsMeta
   view: View
   palette: Palette
   show: Show
+  colorBy: ColorBy
   pinned: boolean
   onClose: () => void
 }) {
@@ -82,25 +118,26 @@ export function SegmentCard({ segment, opposite, meta, view, palette, show, pinn
   if (show === 'riders') return <>
     {header}
     <Riders p={p} pinned={pinned} />
-    <p className="muted">Buses today, a bus every&hellip;</p>
-    <table className="times">
-      <thead><tr>{PERIODS.map(id => <th key={id} scope="col">{meta.periods[id].label}</th>)}</tr></thead>
-      <tbody><tr>{PERIODS.map(id => <td key={id}>{minutes(measure(p, 'hw', { ...view, period: id }))}</td>)}</tr></tbody>
-    </table>
+    <p className="muted">Buses today:</p>
+    <Times p={p} meta={meta} view={view} mark={false} />
     {opposite && <p className="muted">Other direction ({opposite.properties.dir.toLowerCase()}): {ridersText(opposite.properties)}.</p>}
   </>
+  const bySpeed = colorBy === 'speed'
   return <>
     {header}
+    {bySpeed && <Speed p={p} meta={meta} view={view} palette={palette} />}
     {hw === null
       ? <p>No buses in this period{view.stopping && ' stop here'}.</p>
       : <>
-        <div className="big">
-          <i style={{ background: palette.ramp[bucketIndex(hw)] }} />
-          <div>
-            <b>Every {minutes(hw)}</b>
-            <div className="muted">{perHour(measure(p, 'bph', view))}, {periodPhrase(period)}</div>
-          </div>
-        </div>
+        {bySpeed
+          ? <p>A bus every <b>{minutes(hw)}</b>: {perHour(measure(p, 'bph', view))}, {periodPhrase(period)}.</p>
+          : <div className="big">
+            <i style={{ background: palette.ramp[bucketIndex(hw)] }} />
+            <div>
+              <b>Every {minutes(hw)}</b>
+              <div className="muted">{perHour(measure(p, 'bph', view))}, {periodPhrase(period)}</div>
+            </div>
+          </div>}
         {shw !== null && (
           <p className="muted">
             That&rsquo;s if evenly spaced. As scheduled, the average wait is {minutes(Math.round(shw * 5) / 10)}, like a bus every {minutes(shw)}.
@@ -111,10 +148,7 @@ export function SegmentCard({ segment, opposite, meta, view, palette, show, pinn
           <p>{stopping ? `${stopping} of these ${passing} buses stop within ${meta.near_stop_m} m.` : 'None of these buses stop near here.'}</p>
         )}
       </>}
-    <table className="times">
-      <thead><tr>{PERIODS.map(id => <th key={id} scope="col" className={id === view.period ? 'on' : ''}>{meta.periods[id].label}</th>)}</tr></thead>
-      <tbody><tr>{PERIODS.map(id => <td key={id} className={id === view.period ? 'on' : ''}>{minutes(measure(p, 'hw', { ...view, period: id }))}</td>)}</tr></tbody>
-    </table>
+    <Times p={p} meta={meta} view={view} mark />
     {routes.length > 0 && (
       <table className="routes">
         <thead><tr><th scope="col">Route</th><th scope="col">Toward</th><th scope="col" className="num">Every</th></tr></thead>

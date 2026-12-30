@@ -1,16 +1,12 @@
 /** Playing back an hour of bus movement (`../../../workers/lib/tracks.ts`): where each bus is, and how fast it's going */
 import { meters, type DecodedTracks } from '../../../workers/lib/tracks'
+import { SPEEDS, speedBin } from './speeds'
 import type { TrailFade, TrailSpan } from './trails'
+
+export { SPEEDS, speedBin }
 
 const { max, min, round } = Math
 
-/** Slowest first; mph */
-export const SPEEDS = [
-  { max: 6, label: 'Under 6 mph' },
-  { max: 12, label: '6 to 12' },
-  { max: 25, label: '12 to 25' },
-  { max: Infinity, label: 'Over 25' },
-] as const
 /** Index after `SPEEDS`': waiting at a terminal, say */
 export const PARKED = SPEEDS.length
 
@@ -27,7 +23,6 @@ export interface Hour extends DecodedTracks {
   bins: Uint8Array
 }
 
-export const speedBin = (mph: number): number => SPEEDS.findIndex(s => mph < s.max)
 
 /** Adds speeds to what `decodeTracks` returns */
 export function withSpeeds(tracks: DecodedTracks): Hour {

@@ -17,7 +17,7 @@ export interface Palette {
   riders: string
   /** Riders on board, along streets: a lighter shade of `riders`, so the circles stand out on top */
   ridersLine: string
-  /** `SPEEDS` (`replay.ts`), slowest first, then parked */
+  /** `SPEEDS` (`speeds.ts`), slowest first, then parked (the replay) */
   speeds: readonly [string, string, string, string, string]
   hover: string
   /** Over everything outside the county */
