@@ -10,7 +10,8 @@ Method:
 1. For each weekday given, read every bus's movement from its hourly files (`../workers/lib/tracks.ts`): each trip's
    positions, about every 15 seconds, cleaned of GPS errors and simplified to within 10 m.
 2. Put two gates across each directed segment of `corridors.geojson`, `END_M` in from each end and `GATE_M` to each
-   side of the line. A bus passes the segment when it crosses the first gate and then the second, on the same trip,
+   side of the line, or halfway to another segment heading the same way (`PARALLEL_DEG`), such as an express lane
+   beside a street, so that a bus on one isn't timed on the other. A bus passes the segment when it crosses the first gate and then the second, on the same trip,
    heading the segment's way (within `MAX_TURN_DEG`), on a route that runs on it, and without going much further
    than the segment between the two (`DETOUR`, `DETOUR_M`): a bus on a road beside the segment, or one that turns
    off and comes back, doesn't pass it.
@@ -35,7 +36,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import polars as pl
 from click import Choice, argument, group, option
-from shapely import STRtree, LineString, linestrings
+from shapely import STRtree, LineString, Point, get_parts, linestrings
 
 err = partial(print, file=sys.stderr)
 
@@ -54,7 +55,9 @@ LON0, LAT0 = -74.06, 40.74
 M_PER_DEG_LAT = 111_045.0
 M_PER_DEG_LON = 111_320.0 * cos(radians(LAT0))
 
-GATE_M = 20.0         # a gate reaches this far to each side of the segment's line
+GATE_M = 20.0         # a gate reaches this far to each side of the segment's line, …
+PARALLEL_DEG = 45.0   # … or halfway to a segment it crosses that heads within this of the same way (a lane beside it), …
+MIN_GATE_M = 4.0      # … but at least this far
 END_M = 15.0          # gates sit this far in from each end of a segment, or a sixth of its length if that's shorter
 MAX_TURN_DEG = 60.0   # a bus crossing a gate must head within this of the segment's direction
 STILL_M = 30.0        # a bus within this of where its trip starts (or ends) is waiting there, not moving
@@ -144,11 +147,16 @@ def fetch_hour(hour: datetime) -> Path:
 
 
 def gates(features: list[dict]) -> pl.DataFrame:
-    """Two gates across each segment: `in` near its start, `out` near its end"""
-    rows = []
-    for i, f in enumerate(features):
+    """Two gates across each segment: `in` near its start, `out` near its end. Each side of a gate stops halfway to
+    the first segment it meets that heads the same way, as an express lane or ramp beside a street does"""
+    lines = []
+    for f in features:
         x, y = to_xy(*np.array(f["geometry"]["coordinates"]).T)
-        line = LineString(np.column_stack([x, y]))
+        lines.append(LineString(np.column_stack([x, y])))
+    tree = STRtree(lines)
+    parallel = cos(radians(PARALLEL_DEG))
+    rows = []
+    for i, line in enumerate(lines):
         length = line.length
         end = min(END_M, length / 6)
         for kind, d in (("in", end), ("out", length - end)):
@@ -156,10 +164,31 @@ def gates(features: list[dict]) -> pl.DataFrame:
             ux, uy = b.x - a.x, b.y - a.y
             norm = np.hypot(ux, uy)
             ux, uy = ux / norm, uy / norm
+            # To the right of the segment's direction
+            nx, ny = uy, -ux
+            right = left = GATE_M
+            full = LineString([(p.x + nx * GATE_M, p.y + ny * GATE_M), (p.x - nx * GATE_M, p.y - ny * GATE_M)])
+            for j in tree.query(full, predicate="intersects"):
+                if j == i:
+                    continue
+                other = lines[j]
+                for q in get_parts(full.intersection(other)):
+                    for qx, qy in q.coords:
+                        at = other.project(Point(qx, qy))
+                        oa, ob = other.interpolate(max(at - 3, 0)), other.interpolate(min(at + 3, other.length))
+                        vx, vy = ob.x - oa.x, ob.y - oa.y
+                        vn = np.hypot(vx, vy)
+                        if vn == 0 or (vx * ux + vy * uy) / vn < parallel:
+                            continue
+                        side = (qx - p.x) * nx + (qy - p.y) * ny
+                        if side > 0:
+                            right = min(right, max(MIN_GATE_M, side / 2))
+                        else:
+                            left = min(left, max(MIN_GATE_M, -side / 2))
             rows.append({
                 "seg": i, "kind": kind, "between_m": length - 2 * end,
-                "x1": p.x + uy * GATE_M, "y1": p.y - ux * GATE_M, "x2": p.x - uy * GATE_M, "y2": p.y + ux * GATE_M,
-                "ux": ux, "uy": uy,
+                "x1": p.x + nx * right, "y1": p.y + ny * right, "x2": p.x - nx * left, "y2": p.y - ny * left,
+                "ux": ux, "uy": uy, "right_m": right, "left_m": left,
             })
     return pl.DataFrame(rows).with_row_index("gate")
 
