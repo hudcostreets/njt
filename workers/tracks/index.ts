@@ -96,7 +96,7 @@ const shapesStore = (bucket: R2Bucket): ShapesStore => ({
  * An hour's file (`hour`, epoch ms), or with `now`, the file of the hour so far. Tracks follow their trips' shapes,
  * from `njt-schedule`'s shapes products, so those should exist before this runs: a file is marked `rev` either way.
  */
-async function build(bucket: R2Bucket, hour: number, now?: number): Promise<string> {
+export async function build(bucket: R2Bucket, hour: number, now?: number): Promise<string> {
 	const found = await shapesFor(shapesStore(bucket), hour);
 	const { tracks, counts, snapshots, newest, snapped } = await trackHour(r2Store(bucket), hour, now, found?.shapes);
 	const key = tracksKey(hour);
