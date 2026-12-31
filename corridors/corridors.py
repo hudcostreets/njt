@@ -19,6 +19,7 @@ import json
 import re
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from functools import partial
@@ -323,14 +324,12 @@ def build_network(paths: dict[str, Path2D], weight: dict[str, int], region: Base
 Crossings = dict[str, float]  # shape_id → distance along it at which it first crosses a gate
 
 
-def cross_gates(net: Network, paths: dict[str, Path2D]) -> list[list[Crossings]]:
-    """For each gate of each line, every shape that crosses it in its direction. A shape that loops back through a gate counts once."""
+def gate_crossings(net: Network, paths: dict[str, Path2D]) -> Iterator[tuple[str, np.ndarray, np.ndarray]]:
+    """Every time each shape crosses a gate in its line's direction: `(shape_id, gates, distances along the shape)`, gates numbered across all of `net`'s lines in order."""
     xy, h = np.concatenate(net.xy), np.concatenate(net.heading)
     normal = np.column_stack([-h[:, 1], h[:, 0]]) * TOLERANCE_M
-    gates = linestrings(np.stack([xy - normal, xy + normal], axis=1))
-    tree = STRtree(gates)
+    tree = STRtree(linestrings(np.stack([xy - normal, xy + normal], axis=1)))
     min_cos = cos(radians(MAX_TURN_DEG))
-    found: list[Crossings] = [{} for _ in gates]
     for shape_id, path in paths.items():
         a, b = path.xy[:-1], path.xy[1:]
         edge, gate = tree.query(linestrings(np.stack([a, b], axis=1)), predicate="intersects")
@@ -343,7 +342,14 @@ def cross_gates(net: Network, paths: dict[str, Path2D]) -> list[list[Crossings]]
             frac = np.clip(np.where(along != 0, offset / along, 0.5), 0, 1)
         s = path.s[edge] + frac * (path.s[edge + 1] - path.s[edge])
         ok = (path.heading(s) * h[gate]).sum(axis=1) >= min_cos
-        for g, at in sorted(zip(gate[ok].tolist(), s[ok].tolist())):
+        yield shape_id, gate[ok], s[ok]
+
+
+def cross_gates(net: Network, paths: dict[str, Path2D]) -> list[list[Crossings]]:
+    """For each gate of each line, every shape that crosses it in its direction. A shape that loops back through a gate counts once."""
+    found: list[Crossings] = [{} for _ in range(sum(len(x) for x in net.xy))]
+    for shape_id, gate, s in gate_crossings(net, paths):
+        for g, at in sorted(zip(gate.tolist(), s.tolist())):
             found[g].setdefault(shape_id, at)
     out, i = [], 0
     for line in net.xy:
