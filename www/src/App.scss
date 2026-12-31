@@ -684,9 +684,11 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
 // looks as the map does on a phone; a wider page has a bigger clock and key
 .movie, .movie-overlays {
   container: movie / inline-size;
-  // Along the bottom, the keys; over them, in the lower right, the credits, a squarish block
+  // Along the bottom, the keys; over them, in the lower right, the credits, a squarish block. Over deck's canvas, as the
+  // clock is: a screenshot stacks by `z-index`
   .movie-foot {
     position: absolute;
+    z-index: 2;
     left: 12px;
     right: 12px;
     bottom: 12px;
