@@ -13,6 +13,7 @@ Method ("virtual screenlines"):
 4. Runs of gates crossed by the same shapes become one segment, measured at a gate in the middle of the run. A shape crossing a line's gates counts on it only along it, not where it's `beside` it (a stretch of `MIN_NEW_M` or more over `SAME_M` off): there, a ramp or lane beside a street, which step 2 merged into the street's line, gets a line of its own (`add_beside`), and its buses count on that.
 5. Match each trip's stops to its shape, interpolate the time it crosses the gate, and count crossings by period.
 6. Scheduled speed (`{period}_sched_mph`): the distance from a segment's first gate to its last over the time between them, interpolated the same way, summed over the trips crossing it in the period. A trip counts only where its stops' times cover the whole segment. Stop times are whole minutes, so a short segment's figure is coarse.
+7. Name each segment after the OpenStreetMap street it runs along (`name_streets`), or else after its stops' street.
 
 `riders` then adds Jersey City's weekday riders on board to the segments, from stop counts (see `../ridership/README.md`).
 """
@@ -25,15 +26,17 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from functools import partial
 from io import BytesIO
-from math import cos, radians
+from math import acos, cos, degrees, radians
 from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 import numpy as np
 import polars as pl
 from click import Choice, argument, group, option
 from scipy.spatial import cKDTree
-from shapely import STRtree, contains_xy, linestrings, prepare, shortest_line
+from shapely import STRtree, contains_xy, distance, get_coordinates, line_interpolate_point, line_locate_point, linestrings, points, prepare, shortest_line
 from shapely.geometry import LineString, Point, Polygon, shape
 from shapely.geometry.base import BaseGeometry
 
@@ -85,6 +88,16 @@ DOMINANT = 2 / 3       # one route "dominates" from this share of a segment's bu
 FREQUENT_MIN = 15.0    # minutes; "adds-up" = combined headway is this good, but no single route's is
 
 SUFFIXES = {"Avenue": "Ave", "Boulevard": "Blvd", "Drive": "Dr", "Parkway": "Pkwy", "Road": "Rd", "Street": "St", "Tpk": "Tpke", "Turnpike": "Tpke"}
+# Street names as the map shows them (`short_name`): street types after the first word, and a direction after them, shortened
+ABBREVIATIONS = {**SUFFIXES, "Court": "Ct", "Highway": "Hwy", "Lane": "Ln", "Place": "Pl", "Terrace": "Ter"}
+STREET_TYPES = {*ABBREVIATIONS, *ABBREVIATIONS.values()}
+DIRECTIONS = {"North": "N", "South": "S", "East": "E", "West": "W"}
+# OpenStreetMap's full names for a few streets → what riders (and stops) call them
+FULL_NAMES = [
+    (r"^John F\.? Kennedy(?= )", "JFK"),
+    (r"^(?:Dr\.? )?Martin Luther King(?: Jr\.?)?(?= )", "Martin Luther King Jr"),
+    (r"^New Jersey(?= )", "NJ"),
+]
 ACRONYMS = {"Hblr": "HBLR", "Jfk": "JFK", "Nj": "NJ", "Njt": "NJT", "Nyc": "NYC", "Path": "PATH", "Ups": "UPS", "Usps": "USPS"}
 STREETS = {
     "Blvd E": "Boulevard East",
@@ -688,6 +701,426 @@ def load_boundary(path: Path) -> Polygon:
     return Polygon(to_xy(*np.array(geom.exterior.coords).T))
 
 
+# Street names from OpenStreetMap (`osm-fetch`, `osm-extract`, `names`)
+DEFAULT_OSM_RAW = HERE.parent / "tmp/osm/streets.json"
+DEFAULT_OSM = HERE / "osm-streets.geojson"
+OVERPASS = "https://overpass-api.de/api/interpreter"
+OVERPASS_HEADERS = {"User-Agent": "osm-streets-extract/1.0", "Accept": "application/json"}  # Overpass turns away curl's and urllib's own
+OSM_HIGHWAYS = (
+    "motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service", "busway",
+    "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link",
+)
+OSM_TAGS = ("highway", "name", "ref", "oneway", "junction", "destination", "destination:ref", "destination:street")
+OSM_CELL_DEG = 0.01    # `osm-fetch` asks for the streets in each cell this size (lat and lon) that a segment comes within `OSM_KEEP_M` of
+OSM_KEEP_M = 30.0      # `osm-extract` keeps the ways this close to a segment
+OSM_NEAR_M = 15.0      # a segment runs along the nearest way within this …
+OSM_TURN_DEG = 30.0    # … that heads its way within this (either way, if it's two-way)
+OSM_SHARE = 0.5        # a segment takes the name of a street it runs along for this share of its length or more
+OSM_MIN_SHARE = 1 / 3  # … or this share, if its stops name nothing; and both directions of a street take the name they run along most, if each runs along it this much
+OSM_HOPS = 8           # a ramp's label follows other ramps this far to the streets it joins
+OSM_FORK_DEG = 20.0    # where a ramp ends at streets no segment beside it is on, the one it turns onto must turn this much less than the others
+OSM_NEXT_M = 25.0      # segments that start (or end) this near a ramp's end (or start), …
+OSM_NEXT_DEG = 120.0   # … turning no more than this from it, are the ones a bus could go on to (or have come from)
+OSM_CREDIT = "© OpenStreetMap contributors, ODbL"
+OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright"
+
+
+def short_name(name: str) -> str:
+    """A street's name as the map shows it: `"John F. Kennedy Boulevard"` → `"JFK Blvd"`, `"Frank E. Rodgers Boulevard
+    South"` → `"Frank E. Rodgers Blvd S"`, but `"Avenue C"` and `"Boulevard East"` as they are. Of OpenStreetMap's
+    `"A / B"` (a street with two names), `"A"`."""
+    name = re.sub(r"\s+", " ", name.split(" / ")[0]).strip()
+    for pattern, short in FULL_NAMES:
+        name = re.sub(pattern, short, name)
+    words = name.split(" ")
+    for i in range(1, len(words)):
+        if words[i] in STREET_TYPES:
+            words[i] = ABBREVIATIONS.get(words[i], words[i])
+            if i == len(words) - 2 and words[-1] in DIRECTIONS:
+                words[-1] = DIRECTIONS[words[-1]]
+    return " ".join(words)
+
+
+def street_key(name: str) -> str:
+    """What two spellings of a street's name have in common: `"Westside Ave"`, `"W Side Avenue"` → `"westsideave"`"""
+    words = re.sub(r"[^a-z0-9]+", " ", short_name(name).lower()).split()
+    same = {k.lower(): v.lower() for k, v in ABBREVIATIONS.items()} | {v.lower(): k.lower() for k, v in DIRECTIONS.items()}
+    return "".join(same.get(w, w) for w in words if w != "jr")
+
+
+def route_ref(ref: str) -> str:
+    """A road's route number(s) (OpenStreetMap's `ref`) as a name: `"US 1;US 9"` → `"US 1/9"`, `"I 280"` → `"I-280"`"""
+    parts = [re.sub(r"^I (?=\d)", "I-", p.strip()) for p in ref.split(";")]
+    found = [re.fullmatch(r"([A-Z]+[ -])(\w+)( .+)?", p) for p in parts]
+    if len(parts) > 1 and all(found) and len({(m[1], m[3]) for m in found}) == 1:
+        return f"{found[0][1]}{'/'.join(m[2] for m in found)}{found[0][3] or ''}"
+    return " / ".join(parts)
+
+
+def street_label(tags: dict[str, str]) -> str | None:
+    """A way's name, or else its route number(s)"""
+    if tags.get("name"):
+        return short_name(tags["name"])
+    if tags.get("ref"):
+        return route_ref(tags["ref"])
+    return None
+
+
+def oneway(tags: dict[str, str]) -> int:
+    """1: a way is one-way in the order of its nodes. -1: against it. 0: two-way (or reversible)"""
+    value = tags.get("oneway")
+    if value in ("yes", "1", "true"):
+        return 1
+    if value == "-1":
+        return -1
+    if value is None and (tags["highway"] in ("motorway", "motorway_link") or tags.get("junction") == "roundabout"):
+        return 1
+    return 0
+
+
+@dataclass
+class Streets:
+    """OpenStreetMap ways (`osm-extract`'s file): tags, nodes (lon/lat, as written), and lines in metres"""
+    tags: list[dict[str, str]]
+    nodes: list[list[tuple[float, float]]]
+    lines: np.ndarray
+    meta: dict = field(default_factory=dict)
+    tree: STRtree = field(init=False)
+    label: list[str | None] = field(init=False)
+    ramp: np.ndarray = field(init=False)      # an unnamed, unnumbered link (`*_link`)
+    direction: np.ndarray = field(init=False)  # `oneway`
+    at: dict[tuple[float, float], list[tuple[int, int]]] = field(init=False)  # node → the ways through it, and where along each
+
+    def __post_init__(self) -> None:
+        self.tree = STRtree(self.lines)
+        self.label = [street_label(t) for t in self.tags]
+        self.ramp = np.array([t["highway"].endswith("_link") and not label for t, label in zip(self.tags, self.label)], bool)
+        self.direction = np.array([oneway(t) for t in self.tags], int)
+        self.at = defaultdict(list)
+        for w, nodes in enumerate(self.nodes):
+            for i, node in enumerate(nodes):
+                self.at[node].append((w, i))
+
+    @classmethod
+    def of(cls, ways: list[tuple[dict[str, str], list[tuple[float, float]]]], meta: dict | None = None) -> "Streets":
+        return cls(
+            tags=[t for t, _ in ways],
+            nodes=[n for _, n in ways],
+            lines=np.array([LineString(to_xy(*np.array(n).T)) for _, n in ways]),
+            meta=meta or {},
+        )
+
+    @classmethod
+    def read(cls, path: Path) -> "Streets":
+        """`osm-extract`'s GeoJSON: a way that's kept in parts is a MultiLineString, and each part is a way here"""
+        doc = json.loads(path.read_text())
+        ways = []
+        for f in doc["features"]:
+            g = f["geometry"]
+            for part in [g["coordinates"]] if g["type"] == "LineString" else g["coordinates"]:
+                ways.append((f["properties"], [tuple(c) for c in part]))
+        return cls.of(ways, doc["metadata"])
+
+
+def samples(line: Path2D) -> np.ndarray:
+    """Where along a segment `ways_along` looks: every `STEP_M`, from `STEP_M / 2` in (or its middle, if it's shorter)"""
+    return np.arange(STEP_M / 2, line.s[-1], STEP_M) if line.s[-1] > STEP_M / 2 else np.array([line.s[-1] / 2])
+
+
+def ways_along(streets: Streets, line: Path2D) -> np.ndarray:
+    """The way a segment runs along at each point `STEP_M` apart along it, from `STEP_M / 2` in: the nearest within
+    `OSM_NEAR_M` that heads its way within `OSM_TURN_DEG` (either way, if it's two-way), or -1 if there's none"""
+    s = samples(line)
+    at = points(line.at(s))
+    near, way = streets.tree.query(at, predicate="dwithin", distance=OSM_NEAR_M)
+    out = np.full(len(s), -1)
+    if not len(near):
+        return out
+    lines = streets.lines[way]
+    t = line_locate_point(lines, at[near])
+    d = get_coordinates(line_interpolate_point(lines, t + 5)) - get_coordinates(line_interpolate_point(lines, np.maximum(t - 5, 0)))
+    turn = (d * line.heading(s, reach=5)[near]).sum(axis=1) / np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-9)
+    direction = streets.direction[way]
+    ok = np.where(direction == 0, np.abs(turn), turn * direction) >= cos(radians(OSM_TURN_DEG))
+    near, way, off = near[ok], way[ok], distance(lines[ok], at[near[ok]])
+    if not len(near):
+        return out
+    order = np.lexsort((way, off, near))
+    first = np.concatenate([[True], np.diff(near[order]) > 0])
+    out[near[order][first]] = way[order][first]
+    return out
+
+
+def follow_ramp(streets: Streets, way: int, forward: bool, ahead: bool) -> dict[str, float]:
+    """The streets a ramp joins, going on (`ahead`) or back from `way`, which the bus runs along in the order of its
+    nodes (`forward`) or against it: those of the ways through that end of it that a bus could take on (or have come
+    from), or through the end of the ramps it leads on to (or from), the nearest within `OSM_HOPS` of it. Each with how
+    far (degrees) a bus turns onto it (or off it)."""
+    def steps(w: int, i: int) -> list[int]:
+        """Which way(s) along `w` a bus could go from its node `i` (going `ahead`; or, going back, have come)"""
+        step = streets.direction[w] * (1 if ahead else -1)
+        return [d for d in (1, -1) if 0 <= i + d < len(streets.nodes[w]) and step in (0, d)]
+
+    def heading(w: int, i: int, d: int) -> np.ndarray:
+        xy = get_coordinates(streets.lines[w])
+        v = xy[i + d] - xy[i]
+        return v / max(float(np.hypot(*v)), 1e-9)
+
+    seen = {way}
+    i = len(streets.nodes[way]) - 1 if forward == ahead else 0
+    d = -1 if i else 1
+    frontier = [(streets.nodes[way][i], -heading(way, i, d))]
+    for _ in range(OSM_HOPS):
+        turns: dict[str, float] = {}
+        nxt = []
+        for node, h in frontier:
+            for w, i in streets.at[node]:
+                if w in seen:
+                    continue
+                seen.add(w)
+                for d in steps(w, i):
+                    turn = degrees(acos(np.clip(float(h @ heading(w, i, d)), -1, 1)))
+                    if streets.label[w]:
+                        turns[streets.label[w]] = min(turn, turns.get(streets.label[w], 180))
+                    elif streets.ramp[w] and i in (0, len(streets.nodes[w]) - 1):
+                        j = len(streets.nodes[w]) - 1 - i
+                        nxt.append((streets.nodes[w][j], -heading(w, j, -d)))
+        if turns:
+            return turns
+        frontier = nxt
+    return {}
+
+
+def ramp_end(turns: dict[str, float], next_to: frozenset[str] | set[str] = frozenset()) -> str | None:
+    """Which of the streets at one end of a ramp (`follow_ramp`'s) a bus takes: one that a segment beside that end is on
+    (`street_key`s, `next_to`), or else the only one, or else the one it turns least onto by `OSM_FORK_DEG` or more"""
+    ranked = sorted(turns, key=lambda k: (turns[k], k))
+    on = [k for k in ranked if street_key(k) in next_to]
+    if on:
+        return on[0]
+    if len(ranked) == 1 or (ranked and turns[ranked[1]] - turns[ranked[0]] >= OSM_FORK_DEG):
+        return ranked[0]
+    return None
+
+
+def ramp_label(start: str | None, end: str | None) -> str:
+    """`"Ramp from <street> to <street>"`, `"Ramp to <street>"`, … , `"Ramp"`; or `"Ramp off and back onto <street>"`"""
+    if start and start == end:
+        return f"Ramp off and back onto {start}"
+    return "Ramp" + (f" from {start}" if start else "") + (f" to {end}" if end else "")
+
+
+RAMP_LABEL = re.compile(r"Ramp( from .+)?( to .+)?|Ramp off and back onto .+")
+
+
+def ramp_ends(streets: Streets, line: Path2D, ways: np.ndarray) -> tuple[dict[str, float], dict[str, float]]:
+    """The streets a segment on ramps (`ways` along it, `ways_along`'s) may come from and go to (`follow_ramp`'s): those
+    the first ramp it's on comes from, and the last one goes to"""
+    on = np.flatnonzero((ways >= 0) & streets.ramp[np.maximum(ways, 0)])
+    ends = []
+    for k, ahead in ((on[0], False), (on[-1], True)):
+        w = int(ways[k])
+        forward = streets.direction[w] >= 0
+        if not streets.direction[w]:
+            # Two-way: which way the segment runs along it, at that point
+            s = samples(line)[k:k + 1]
+            t = line_locate_point(streets.lines[w], Point(line.at(s)[0]))
+            a, b = get_coordinates(line_interpolate_point(streets.lines[w], [max(t - 5, 0), t + 5]))
+            forward = float((b - a) @ line.heading(s, reach=5)[0]) >= 0
+        ends.append(follow_ramp(streets, w, forward, ahead))
+    return ends[0], ends[1]
+
+
+@dataclass
+class OsmStreet:
+    """The streets OpenStreetMap has along a segment (`osm_street`)"""
+    n: int                    # points looked at along it (`ways_along`'s)
+    votes: Counter            # … on each named street (a name or a route number), except service roads
+    name: str | None = None   # the one it runs along for `OSM_SHARE` of its length or more, …
+    minor: bool = False       # … which is a service road's (a bus lane in a terminal, a driveway): its stops' name is better
+    other: str | None = None  # else, the street or ramps (a label for them, `ramp_label`) it runs along most, for `OSM_MIN_SHARE` of it or more
+    ramp: bool = False        # … which are ramps, …
+    ends: tuple[dict[str, float], dict[str, float]] = ({}, {})  # … from and to streets these (`ramp_ends`)
+
+
+def osm_street(streets: Streets, line: Path2D) -> OsmStreet:
+    """What OpenStreetMap says a segment runs along"""
+    ways = ways_along(streets, line)
+    on = ways[ways >= 0]
+    service = np.array([streets.tags[w]["highway"] == "service" for w in on], bool)
+    named = Counter(streets.label[w] for w in on if streets.label[w])
+    found = OsmStreet(n=len(ways), votes=Counter(streets.label[w] for w, minor in zip(on, service) if streets.label[w] and not minor))
+    top = max(named, key=lambda k: (named[k], k), default=None)
+    ramps = int(streets.ramp[on].sum())
+    if top and named[top] >= OSM_SHARE * len(ways):
+        found.name = top
+        found.minor = top not in found.votes
+    elif max(ramps, named[top] if top else 0) >= OSM_MIN_SHARE * len(ways):
+        found.ramp = ramps >= (named[top] if top else 0)
+        if found.ramp:
+            found.ends = ramp_ends(streets, line, ways)
+            found.other = ramp_label(*map(ramp_end, found.ends))
+        else:
+            found.other = top
+    return found
+
+
+def name_streets(features: list[dict], streets: Streets) -> Counter:
+    """Name each segment (`street`) after the street it runs along in OpenStreetMap (`osm_street`), or else keep the
+    name it has (its stops', from `name_segment`), or else after the street or ramps it runs along most. Both directions
+    of a street (`opp`s of each other) get one name: the one they run along most, if each runs along it for
+    `OSM_MIN_SHARE` of its length, or else either's, if the other has none. A ramp's label names the streets it joins
+    that the segments before and after it are on, where it can. One street is spelled one way everywhere.
+    Where a segment's stops are on a street it only crosses, its `from` and `to` (where they are along it) become that
+    street. Then labels directions again (`name_directions`), as they follow street names. Run after `link_opposites`;
+    running it again changes nothing. Returns how many segments got their names each way."""
+    lines = [Path2D.of(to_xy(*np.array(f["geometry"]["coordinates"]).T)) for f in features]
+    found = [osm_street(streets, line) for line in lines]
+    before = [f["properties"]["street"] for f in features]
+    names: list[str | None] = []
+    sources: list[str] = []
+    for old, o in zip(before, found):
+        # A name it has may be one this gave it, running before
+        if old and RAMP_LABEL.fullmatch(old):
+            old = None
+        if o.name and not (o.minor and old and old != o.other):
+            names.append(o.name), sources.append("osm")
+        elif old and old != o.other:
+            names.append(old), sources.append("stops")
+        else:
+            names.append(o.other), sources.append("none" if not o.other else "ramp" if o.ramp else "osm")
+    for i, f in enumerate(features):
+        j = f["properties"]["opp"]
+        if j is None or j <= i or features[j]["properties"]["opp"] != i or names[i] == names[j]:
+            continue
+        if not names[i] or not names[j]:
+            k = j if names[j] else i
+            if sources[k] != "ramp":  # a ramp's label is one way's
+                names[i] = names[j] = names[k]
+                sources[i] = sources[j] = sources[k]
+            continue
+        both = found[i].votes + found[j].votes
+        top = max(both, key=lambda k: (both[k], k), default=None)
+        if top and found[i].votes[top] >= OSM_MIN_SHARE * found[i].n and found[j].votes[top] >= OSM_MIN_SHARE * found[j].n:
+            names[i] = names[j] = top
+            sources[i] = sources[j] = "osm"
+        elif "ramp" not in (sources[i], sources[j]) and LineString(to_xy(*np.array(features[j]["geometry"]["coordinates"]).T)).distance(Point(to_xy(*np.array([f["properties"]["gate"]]).T)[0])) <= SAME_LINE_M:
+            # On one centerline, so one street, whose stops' names differ: either
+            k = min((i, j), key=lambda k: (sources[k] != "osm", names[k]))
+            names[i] = names[j] = names[k]
+            sources[i] = sources[j] = sources[k]
+    # Which streets a ramp joins: those the segments a bus could go on to (or have come from) are on, those starting
+    # (ending) within `OSM_NEXT_M` of its end (start) that don't turn back (by more than `OSM_NEXT_DEG`), if it can tell
+    first = np.array([line.at(np.array([0.0]))[0] for line in lines])
+    last = np.array([line.at(line.s[-1:])[0] for line in lines])
+    out = np.array([line.heading(np.array([0.0]))[0] for line in lines])
+    into = np.array([line.heading(line.s[-1:])[0] for line in lines])
+    def beside(i: int, ahead: bool) -> set[str]:
+        ends, at, turn = (first, last[i], out @ into[i]) if ahead else (last, first[i], into @ out[i])
+        near = (np.hypot(*(ends - at).T) <= OSM_NEXT_M) & (turn >= cos(radians(OSM_NEXT_DEG)))
+        return {street_key(names[j]) for j in np.flatnonzero(near) if names[j] and sources[j] != "ramp"}
+    for i, o in enumerate(found):
+        if sources[i] == "ramp":
+            names[i] = ramp_label(ramp_end(o.ends[0], beside(i, False)), ramp_end(o.ends[1], beside(i, True)))
+    # Each street's spelling: the one OpenStreetMap gives it most, where it names it, else its stops'
+    spellings: dict[str, dict[str, Counter]] = {"osm": defaultdict(Counter), "stops": defaultdict(Counter)}
+    for name, source in zip(names, sources):
+        if source in spellings:
+            spellings[source][street_key(name)][short_name(name)] += 1
+    spelled = {k: max(c, key=lambda n: (c[n], n)) for k, c in (spellings["stops"] | spellings["osm"]).items()}
+    for f, old, name in zip(features, before, names):
+        p = f["properties"]
+        p["street"] = spelled.get(street_key(name), name) if name else None
+        if old and name and street_key(old) != street_key(name):
+            for k in ("from", "to"):
+                if p[k] and street_key(p[k]) == street_key(name):
+                    p[k] = old
+    name_directions(features)
+    return Counter(sources)
+
+
+def named_from(sources: Counter) -> str:
+    """How many segments `name_streets` named each way"""
+    return f"Named {sources['osm']} segments from OpenStreetMap, {sources['stops']} from their stops, {sources['ramp']} as ramps; {sources['none']} unnamed"
+
+
+def names_metadata(streets: Streets) -> dict:
+    """`metadata.names`: where `street` comes from, with OpenStreetMap's credit"""
+    return {
+        "source": f"OpenStreetMap, as of {streets.meta['osm_base']} (`osm-streets.geojson`)",
+        "attribution": OSM_CREDIT,
+        "copyright": OSM_COPYRIGHT,
+        "license": "Street names come from OpenStreetMap, so this file is a derivative database under the Open Database License (ODbL 1.0)",
+        "method": f"`street`: the OpenStreetMap street a segment runs along for {OSM_SHARE:.0%} of its length or more (the nearest way within {OSM_NEAR_M:.0f} m heading its way within {OSM_TURN_DEG:.0f}°), by name or else route number, unless it's a service road and its stops name it; else its stops' street; else, on ramps, \"Ramp from … to …\" (the streets they join: those the segments before and after are on, or else the one a bus turns least onto). Both directions of a street (`opp`) get the same name",
+    }
+
+
+def overpass_query(features: list[dict]) -> str:
+    """Overpass QL for every way of `OSM_HIGHWAYS` in the `OSM_CELL_DEG` cells that a segment comes within `OSM_KEEP_M`
+    of, a box per run of cells along each row"""
+    cells: set[tuple[int, int]] = set()
+    pad = np.array([OSM_KEEP_M / M_PER_DEG_LON, OSM_KEEP_M / M_PER_DEG_LAT])
+    for f in features:
+        line = Path2D.of(to_xy(*np.array(f["geometry"]["coordinates"]).T))
+        lonlat = np.array(to_lonlat(line.at(np.append(np.arange(0, line.s[-1], STEP_M), line.s[-1]))))
+        for corner in np.array([[-1, -1], [-1, 1], [1, -1], [1, 1]]) * pad:
+            cells |= {(int(y), int(x)) for x, y in np.floor((lonlat + corner) / OSM_CELL_DEG)}
+    boxes = []
+    for row in sorted({y for y, _ in cells}):
+        xs = sorted(x for y, x in cells if y == row)
+        starts = [x for x in xs if x - 1 not in xs]
+        ends = [x for x in xs if x + 1 not in xs]
+        boxes.extend((row, a, b) for a, b in zip(starts, ends))
+    highways = "|".join(OSM_HIGHWAYS)
+    deg = lambda i: f"{i * OSM_CELL_DEG:.2f}"
+    ways = "\n".join(f'  way["highway"~"^({highways})$"]({deg(y)},{deg(a)},{deg(y + 1)},{deg(b + 1)});' for y, a, b in boxes)
+    return f"[out:json][timeout:600];\n(\n{ways}\n);\nout geom tags;\n"
+
+
+def extract_streets(doc: dict, features: list[dict]) -> dict:
+    """The parts of the ways in an Overpass response (`osm-fetch`'s) within `OSM_KEEP_M` of a segment: each run of
+    their edges that is, with only `OSM_TAGS`, nodes to 6 decimals, as GeoJSON"""
+    segments = STRtree([LineString(to_xy(*np.array(f["geometry"]["coordinates"]).T)) for f in features])
+    ways = {e["id"]: e for e in doc["elements"] if e["type"] == "way"}
+    kept = []
+    for way_id in sorted(ways):
+        e = ways[way_id]
+        nodes = [[round(p["lon"], 6), round(p["lat"], 6)] for p in e["geometry"]]
+        xy = to_xy(*np.array(nodes).T)
+        edges, _ = segments.query(linestrings(np.stack([xy[:-1], xy[1:]], axis=1)), predicate="dwithin", distance=OSM_KEEP_M)
+        near = np.zeros(len(nodes) - 1, bool)
+        near[edges] = True
+        bounds = np.flatnonzero(np.diff(np.concatenate([[0], near.astype(int), [0]])))
+        parts = [nodes[a:b + 1] for a, b in zip(bounds[::2], bounds[1::2])]
+        if not parts:
+            continue
+        kept.append({
+            "type": "Feature",
+            "id": way_id,
+            "geometry": {"type": "LineString", "coordinates": parts[0]} if len(parts) == 1 else {"type": "MultiLineString", "coordinates": parts},
+            "properties": {k: e["tags"][k] for k in OSM_TAGS if k in e["tags"]},
+        })
+    return {
+        "type": "FeatureCollection",
+        "metadata": {
+            "source": "OpenStreetMap, via the Overpass API (`corridors.py osm-fetch`)",
+            "osm_base": doc["osm3s"]["timestamp_osm_base"],
+            "attribution": OSM_CREDIT,
+            "copyright": OSM_COPYRIGHT,
+            "license": "Open Database License (ODbL 1.0)",
+            "kept": f"The stretches of ways within {OSM_KEEP_M:.0f} m of a segment of `corridors.geojson` (a way with several is a MultiLineString), with their {', '.join(f'`{k}`' for k in OSM_TAGS)} tags",
+        },
+        "features": kept,
+    }
+
+
+def write_lines(path: Path, collection: dict) -> None:
+    """A FeatureCollection, a feature per line, so that a diff shows which ones changed"""
+    head = json.dumps({k: v for k, v in collection.items() if k != "features"}, ensure_ascii=False, separators=(",", ":"))[:-1]
+    rows = ",\n".join(json.dumps(f, ensure_ascii=False, separators=(",", ":")) for f in collection["features"])
+    path.write_text(f'{head},"features":[\n{rows}\n]}}\n')
+
+
 # Riders on board (`riders`): Jersey City's April 2025 ons and offs, laid along the schedule that was running then
 DEFAULT_RIDERSHIP = HERE.parent / "ridership/stops.geojson"
 DEFAULT_RIDERS_GTFS = HERE.parent / "tmp/gtfs/bus_data-2025-04-06.zip"  # `ridership.py fetch` downloads it
@@ -973,12 +1406,14 @@ def days(gtfs_path: Path) -> None:
 @option('-g', '--gtfs', "gtfs_path", default=DEFAULT_GTFS, type=Path, help="Static GTFS zip")
 @option('-m', '--margin', default=800.0, help="How far past the county line to keep, in metres")
 @option('-o', '--out', default=DEFAULT_OUT, type=Path, help="GeoJSON to write")
+@option('-s', '--streets', default=DEFAULT_OSM, type=Path, help="`osm-extract`'s OpenStreetMap streets, to name segments after")
 def build(
     boundary: Path,
     day: date | None,
     gtfs_path: Path,
     margin: float,
     out: Path,
+    streets: Path,
 ) -> None:
     """Compute combined frequency per street segment and direction, and write it as GeoJSON."""
     gtfs = read_gtfs(gtfs_path, "routes", "trips", "calendar", "calendar_dates", "feed_info", "stops", "stop_times", "shapes")
@@ -1054,7 +1489,8 @@ def build(
     if unused:
         err(f"Dropped {unused} segments that no trip uses between its first and last stops")
     link_opposites(features)
-    name_directions(features)
+    found = Streets.read(streets)
+    err(named_from(name_streets(features, found)))
 
     info = gtfs["feed_info"].row(0, named=True)
     collection = {
@@ -1076,6 +1512,7 @@ def build(
             "dominant_share": round(DOMINANT, 2),
             "frequent_min": FREQUENT_MIN,
             "sched_mph": "`{period}_sched_mph`: scheduled mph over each segment, from its first gate to its last: total distance over total scheduled time of the trips crossing it in the period, interpolated along each trip's shape between its stops' times (whole minutes)",
+            "names": names_metadata(found),
         },
         "features": features,
     }
@@ -1162,6 +1599,49 @@ def riders(
     }
     (out or corridors).write_text(json.dumps(collection, separators=(",", ":")) + "\n")
     err(f"Riders on {covered} segments; wrote {out or corridors}")
+
+
+@cli.command("osm-fetch")
+@option('-c', '--corridors', default=DEFAULT_OUT, type=Path, help="Segments whose streets to fetch")
+@option('-o', '--out', default=DEFAULT_OSM_RAW, type=Path, help="Overpass JSON to write")
+def osm_fetch(corridors: Path, out: Path) -> None:
+    """Download the streets around the segments from OpenStreetMap (Overpass API), for `osm-extract`."""
+    query = overpass_query(json.loads(corridors.read_text())["features"])
+    err(f"Asking Overpass for {query.count('way[')} boxes of streets")
+    with urlopen(Request(OVERPASS, data=urlencode({"data": query}).encode(), headers=OVERPASS_HEADERS), timeout=900) as r:
+        body = r.read()
+    doc = json.loads(body)
+    if "remark" in doc:
+        raise ValueError(f"Overpass: {doc['remark']}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(body)
+    err(f"Wrote {sum(e['type'] == 'way' for e in doc['elements'])} ways ({len(body) / 1e6:.1f} MB), as of {doc['osm3s']['timestamp_osm_base']}, to {out}")
+
+
+@cli.command("osm-extract")
+@option('-c', '--corridors', default=DEFAULT_OUT, type=Path, help="Segments whose streets to keep")
+@option('-i', '--input', "raw", default=DEFAULT_OSM_RAW, type=Path, help="`osm-fetch`'s Overpass JSON")
+@option('-o', '--out', default=DEFAULT_OSM, type=Path, help="GeoJSON to write")
+def osm_extract(corridors: Path, raw: Path, out: Path) -> None:
+    """Keep the OpenStreetMap ways near the segments, with the tags that name them, for `names` and `build`."""
+    collection = extract_streets(json.loads(raw.read_text()), json.loads(corridors.read_text())["features"])
+    write_lines(out, collection)
+    err(f"Wrote {len(collection['features'])} ways ({out.stat().st_size / 1e6:.1f} MB) to {out}")
+
+
+@cli.command()
+@option('-c', '--corridors', default=DEFAULT_OUT, type=Path, help="`build`'s output, whose segments get named (in place, unless -o)")
+@option('-o', '--out', type=Path, help="GeoJSON to write; default: the -c file")
+@option('-s', '--streets', default=DEFAULT_OSM, type=Path, help="`osm-extract`'s OpenStreetMap streets")
+def names(corridors: Path, out: Path | None, streets: Path) -> None:
+    """Name each segment after the OpenStreetMap street it runs along, as `build` does: after `osm-extract`, or for a file
+    `build` wrote before it named them so."""
+    collection = json.loads(corridors.read_text())
+    found = Streets.read(streets)
+    sources = name_streets(collection["features"], found)
+    collection["metadata"]["names"] = names_metadata(found)
+    (out or corridors).write_text(json.dumps(collection, separators=(",", ":")) + "\n")
+    err(f"{named_from(sources)}; wrote {out or corridors}")
 
 
 if __name__ == "__main__":
