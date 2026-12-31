@@ -1077,6 +1077,14 @@ def overpass_query(features: list[dict]) -> str:
     return f"[out:json][timeout:600];\n(\n{ways}\n);\nout geom tags;\n"
 
 
+def merge_overpass(docs: list[dict]) -> dict:
+    """Several Overpass responses (`osm-fetch`'s) as one: a way in more than one comes from the newest, and the data is
+    as of the oldest"""
+    docs = sorted(docs, key=lambda d: d["osm3s"]["timestamp_osm_base"])
+    elements = {(e["type"], e["id"]): e for d in docs for e in d["elements"]}
+    return {"osm3s": docs[0]["osm3s"], "elements": list(elements.values())}
+
+
 def extract_streets(doc: dict, features: list[dict]) -> dict:
     """The parts of the ways in an Overpass response (`osm-fetch`'s) within `OSM_KEEP_M` of a segment: each run of
     their edges that is, with only `OSM_TAGS`, nodes to 6 decimals, as GeoJSON"""
@@ -1604,9 +1612,16 @@ def riders(
 @cli.command("osm-fetch")
 @option('-c', '--corridors', default=DEFAULT_OUT, type=Path, help="Segments whose streets to fetch")
 @option('-o', '--out', default=DEFAULT_OSM_RAW, type=Path, help="Overpass JSON to write")
-def osm_fetch(corridors: Path, out: Path) -> None:
+@option('-s', '--segment', "segments", multiple=True, type=int, help="Only this segment's streets (its `id`; repeatable), e.g. ones an earlier download didn't reach")
+def osm_fetch(corridors: Path, out: Path, segments: tuple[int, ...]) -> None:
     """Download the streets around the segments from OpenStreetMap (Overpass API), for `osm-extract`."""
-    query = overpass_query(json.loads(corridors.read_text())["features"])
+    features = json.loads(corridors.read_text())["features"]
+    if segments:
+        features = [f for f in features if f["id"] in segments]
+        missing = set(segments) - {f["id"] for f in features}
+        if missing:
+            raise ValueError(f"No segments {sorted(missing)} in {corridors}")
+    query = overpass_query(features)
     err(f"Asking Overpass for {query.count('way[')} boxes of streets")
     with urlopen(Request(OVERPASS, data=urlencode({"data": query}).encode(), headers=OVERPASS_HEADERS), timeout=900) as r:
         body = r.read()
@@ -1620,11 +1635,12 @@ def osm_fetch(corridors: Path, out: Path) -> None:
 
 @cli.command("osm-extract")
 @option('-c', '--corridors', default=DEFAULT_OUT, type=Path, help="Segments whose streets to keep")
-@option('-i', '--input', "raw", default=DEFAULT_OSM_RAW, type=Path, help="`osm-fetch`'s Overpass JSON")
+@option('-i', '--input', "raws", default=[DEFAULT_OSM_RAW], multiple=True, type=Path, help="`osm-fetch`'s Overpass JSON (repeatable: the downloads are merged)")
 @option('-o', '--out', default=DEFAULT_OSM, type=Path, help="GeoJSON to write")
-def osm_extract(corridors: Path, raw: Path, out: Path) -> None:
+def osm_extract(corridors: Path, raws: tuple[Path, ...], out: Path) -> None:
     """Keep the OpenStreetMap ways near the segments, with the tags that name them, for `names` and `build`."""
-    collection = extract_streets(json.loads(raw.read_text()), json.loads(corridors.read_text())["features"])
+    doc = merge_overpass([json.loads(raw.read_text()) for raw in raws])
+    collection = extract_streets(doc, json.loads(corridors.read_text())["features"])
     write_lines(out, collection)
     err(f"Wrote {len(collection['features'])} ways ({out.stat().st_size / 1e6:.1f} MB) to {out}")
 

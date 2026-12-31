@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import numpy as np
 
-from corridors import Path2D, Streets, extract_streets, name_streets, osm_street, ramp_end, route_ref, short_name, street_key, to_lonlat, ways_along
+from corridors import Path2D, Streets, extract_streets, merge_overpass, name_streets, osm_street, ramp_end, route_ref, short_name, street_key, to_lonlat, ways_along
 
 
 def path(*xy: tuple[float, float]) -> Path2D:
@@ -278,3 +278,13 @@ def test_extract_keeps_the_stretches_of_ways_near_segments():
         (1, {"type": "MultiLineString", "coordinates": [coords((0, 20), (200, 20), (220, 100)), coords((280, 100), (300, 20), (500, 20))]}, {"highway": "service", "oneway": "yes"}),
         (2, {"type": "LineString", "coordinates": coords((100, -40), (100, 40))}, {"highway": "residential", "name": "Cross Street"}),
     ]
+
+
+def test_downloads_merge_with_the_newest_copy_of_each_way():
+    way = lambda id, name: {"type": "way", "id": id, "geometry": [], "tags": {"highway": "residential", "name": name}}
+    older = {"osm3s": {"timestamp_osm_base": "2026-12-30T21:41:00Z"}, "elements": [way(1, "Old Name"), way(2, "Second St")]}
+    newer = {"osm3s": {"timestamp_osm_base": "2026-12-31T15:31:21Z"}, "elements": [way(3, "Third St"), way(1, "New Name")]}
+    assert merge_overpass([newer, older]) == {
+        "osm3s": {"timestamp_osm_base": "2026-12-30T21:41:00Z"},
+        "elements": [way(1, "New Name"), way(2, "Second St"), way(3, "Third St")],
+    }
