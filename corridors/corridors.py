@@ -9,8 +9,8 @@ Method ("virtual screenlines"):
 
 1. Pick one service day, and keep its bus trips.
 2. Build one directed line network out of the trips' own shapes: take shapes busiest-first, and add only the stretches that aren't already within `TOLERANCE_M` (and `MAX_TURN_DEG` of heading) of a line in the network. Overlapping routes collapse onto one line; opposite directions stay separate.
-3. Every `STEP_M` along that network, put a gate across the street (`TOLERANCE_M` to each side), and find every shape that crosses it in the same direction.
-4. Runs of gates crossed by the same shapes become one segment, measured at a gate in the middle of the run.
+3. Every `STEP_M` along that network, put a gate across the street (`TOLERANCE_M` to each side), and find every shape that crosses it in the same direction, and how far from the line.
+4. Runs of gates crossed by the same shapes become one segment, measured at a gate in the middle of the run. A shape crossing a line's gates counts on it only along it, not where it's `beside` it (a stretch of `MIN_NEW_M` or more over `SAME_M` off): there, a ramp or lane beside a street, which step 2 merged into the street's line, gets a line of its own (`add_beside`), and its buses count on that.
 5. Match each trip's stops to its shape, interpolate the time it crosses the gate, and count crossings by period.
 
 `riders` then adds Jersey City's weekday riders on board to the segments, from stop counts (see `../ridership/README.md`).
@@ -69,6 +69,7 @@ M_PER_DEG_LON = 111_320.0 * cos(radians(LAT0))
 STEP_M = 10.0          # spacing of gates along the network
 TOLERANCE_M = 12.0     # half-width of a gate, and the distance within which two shapes are "the same street"
 MAX_TURN_DEG = 40.0    # … if their headings are also this close
+SAME_M = 3.0           # but a shape further than this from a line for `MIN_NEW_M` or more is beside it, not along it: one street's shapes coincide within 2.5 m; a ramp or lane beside it (the Lincoln Tunnel's helix beside 30th St and Marginal Rd N, the 495 approach) is 4.5–12 m off
 MIN_NEW_M = 40.0       # ignore shorter stretches of new line (corner cutting, jitter)
 MIN_RUN_M = 60.0       # absorb shorter runs of gates into their neighbours
 MAX_SEGMENT_M = 800.0  # divide longer runs, so that each is measured close to where it's drawn
@@ -324,8 +325,26 @@ def build_network(paths: dict[str, Path2D], weight: dict[str, int], region: Base
 Crossings = dict[str, float]  # shape_id → distance along it at which it first crosses a gate
 
 
-def gate_crossings(net: Network, paths: dict[str, Path2D]) -> Iterator[tuple[str, np.ndarray, np.ndarray]]:
-    """Every time each shape crosses a gate in its line's direction: `(shape_id, gates, distances along the shape)`, gates numbered across all of `net`'s lines in order."""
+def beside(offsets: np.ndarray) -> np.ndarray:
+    """Which of a shape's crossings of a line's successive gates, from how far it is from the line at each, are beside
+    the line rather than along it: those in a stretch of `MIN_NEW_M` or more that's all over `SAME_M` off"""
+    far = np.asarray(offsets) > SAME_M
+    out = np.zeros(len(far), bool)
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], far.astype(int), [0]])))
+    for a, b in zip(edges[::2], edges[1::2]):
+        if (b - a) * STEP_M >= MIN_NEW_M:
+            out[a:b] = True
+    return out
+
+
+def runs_along(offsets: np.ndarray) -> bool:
+    """Whether a shape runs along a line all the way, not beside it anywhere, from how far it is from the line at each of
+    its gates it crosses"""
+    return not beside(offsets).any()
+
+
+def gate_crossings(net: Network, paths: dict[str, Path2D]) -> Iterator[tuple[str, np.ndarray, np.ndarray, np.ndarray]]:
+    """Every time each shape crosses a gate in its line's direction: `(shape_id, gates, distances along the shape, distances from the line)`, gates numbered across all of `net`'s lines in order."""
     xy, h = np.concatenate(net.xy), np.concatenate(net.heading)
     normal = np.column_stack([-h[:, 1], h[:, 0]]) * TOLERANCE_M
     tree = STRtree(linestrings(np.stack([xy - normal, xy + normal], axis=1)))
@@ -342,20 +361,81 @@ def gate_crossings(net: Network, paths: dict[str, Path2D]) -> Iterator[tuple[str
             frac = np.clip(np.where(along != 0, offset / along, 0.5), 0, 1)
         s = path.s[edge] + frac * (path.s[edge + 1] - path.s[edge])
         ok = (path.heading(s) * h[gate]).sum(axis=1) >= min_cos
-        yield shape_id, gate[ok], s[ok]
+        off = np.hypot(*(path.at(s[ok]) - xy[gate[ok]]).T)
+        yield shape_id, gate[ok], s[ok], off
 
 
-def cross_gates(net: Network, paths: dict[str, Path2D]) -> list[list[Crossings]]:
-    """For each gate of each line, every shape that crosses it in its direction. A shape that loops back through a gate counts once."""
-    found: list[Crossings] = [{} for _ in range(sum(len(x) for x in net.xy))]
-    for shape_id, gate, s in gate_crossings(net, paths):
-        for g, at in sorted(zip(gate.tolist(), s.tolist())):
-            found[g].setdefault(shape_id, at)
-    out, i = [], 0
+Beside = dict[str, list[tuple[float, float]]]  # a shape's stretches beside a line: from where along it to where
+
+
+def cross_gates(net: Network, paths: dict[str, Path2D]) -> tuple[list[list[Crossings]], list[Beside]]:
+    """For each gate of each line, every shape that crosses it in its direction, along the line, not `beside` it: where
+    along the shape. A shape that loops back through a gate counts once. Also, for each line, the stretches of shapes
+    that cross its gates beside it."""
+    found: list[dict[str, tuple[float, float]]] = [{} for _ in range(sum(len(x) for x in net.xy))]
+    for shape_id, gate, s, off in gate_crossings(net, paths):
+        for g, at, o in sorted(zip(gate.tolist(), s.tolist(), off.tolist())):
+            found[g].setdefault(shape_id, (at, o))
+    crossings: list[list[Crossings]] = []
+    besides: list[Beside] = []
+    i = 0
     for line in net.xy:
-        out.append(found[i:i + len(line)])
+        gates = found[i:i + len(line)]
         i += len(line)
-    return out
+        on: list[Crossings] = [{} for _ in gates]
+        by_shape: dict[str, list[int]] = defaultdict(list)
+        for g, c in enumerate(gates):
+            for shape_id in c:
+                by_shape[shape_id].append(g)
+        side: Beside = {}
+        for shape_id, gs in by_shape.items():
+            off = beside(np.array([gates[g][shape_id][1] for g in gs]))
+            for g, b in zip(gs, off):
+                if not b:
+                    on[g][shape_id] = gates[g][shape_id][0]
+            if off.any():
+                edges = np.flatnonzero(np.diff(np.concatenate([[0], off.astype(int), [0]])))
+                side[shape_id] = [(gates[gs[a]][shape_id][0], gates[gs[b - 1]][shape_id][0]) for a, b in zip(edges[::2], edges[1::2])]
+        crossings.append(on)
+        besides.append(side)
+    return crossings, besides
+
+
+def add_beside(net: Network, paths: dict[str, Path2D], weight: dict[str, int], besides: list[Beside]) -> int:
+    """Give the ramps and lanes beside the network's lines (`cross_gates`' `besides`) lines of their own, as
+    `build_network` would have if they'd been further off, busiest-first from the shapes it builds from (`weight`'s);
+    returns how many lines it added"""
+    stretches: Beside = defaultdict(list)
+    for side in besides:
+        for shape_id, s in side.items():
+            stretches[shape_id].extend(s)
+    added = 0
+    min_cos = cos(radians(MAX_TURN_DEG))
+    for shape_id in sorted(set(stretches) & set(weight), key=lambda k: (-weight[k], k)):
+        path = paths[shape_id]
+        for s0, s1 in sorted(stretches[shape_id]):
+            # From a gate before the stretch to one after it
+            s = np.arange(max(s0 - STEP_M, 0), min(s1 + STEP_M, path.s[-1]) + STEP_M / 2, STEP_M)
+            xy, h = path.at(s), path.heading(s)
+            all_xy, all_h = np.concatenate(net.xy), np.concatenate(net.heading)
+            # Off every line heading its way by more than `SAME_M`, measured square to the line
+            new = np.ones(len(s), bool)
+            for i, near in enumerate(cKDTree(all_xy).query_ball_point(xy, SAME_M + STEP_M / 2)):
+                for j in near:
+                    d = xy[i] - all_xy[j]
+                    if all_h[j] @ h[i] >= min_cos and abs(all_h[j, 0] * d[1] - all_h[j, 1] * d[0]) <= SAME_M:
+                        new[i] = False
+                        break
+            edges = np.flatnonzero(np.diff(np.concatenate([[0], new.astype(int), [0]])))
+            for a, b in zip(edges[::2], edges[1::2]):
+                if (b - a) * STEP_M < MIN_NEW_M:
+                    continue
+                # Overlap the line it's beside by one gate at each end, as `build_network` does
+                a, b = max(a - 1, 0), min(b + 1, len(s))
+                net.xy.append(xy[a:b])
+                net.heading.append(h[a:b])
+                added += 1
+    return added
 
 
 def split_runs(crossings: list[Crossings]) -> list[tuple[int, int, int]]:
@@ -798,8 +878,14 @@ def segment_riders(
     by_shape: dict[str, list[Profile]] = defaultdict(list)
     for p in profiles:
         by_shape[p.pattern.shape_id].append(p)
+    # Gates all along each segment, to leave out the shapes beside it
+    lines = [Path2D.of(to_xy(*np.array(f["geometry"]["coordinates"]).T)) for f in features]
+    spans = [np.linspace(0, line.s[-1], max(2, int(np.ceil(line.s[-1] / STEP_M)) + 1)) for line in lines]
+    along = Network(xy=[line.at(s) for line, s in zip(lines, spans)], heading=[line.heading(s) for line, s in zip(lines, spans)])
+    _, besides = cross_gates(along, paths)
     covered = 0
-    for f, (crossings,) in zip(features, cross_gates(net, paths)):
+    for f, (crossings,), side in zip(features, cross_gates(net, paths)[0], besides):
+        crossings = {k: s for k, s in crossings.items() if k not in side}
         per_route: dict[str, list] = {}
         unknown = 0
         buses: Counter = Counter()
@@ -905,8 +991,9 @@ def build(
 
     weight = dict(hudson.group_by("shape_id").len().iter_rows())
     net = build_network({k: paths[k] for k in enter}, weight, region)
-    err(f"Network: {len(net.xy)} lines, {sum(len(x) for x in net.xy) * STEP_M / 1000:.0f} km (one way)")
-    crossings = cross_gates(net, paths)
+    beside = add_beside(net, paths, weight, cross_gates(net, paths)[1])
+    err(f"Network: {len(net.xy)} lines ({beside} of them ramps or lanes beside others), {sum(len(x) for x in net.xy) * STEP_M / 1000:.0f} km (one way)")
+    crossings, _ = cross_gates(net, paths)
     by_shape: dict[str, list[Pattern]] = defaultdict(list)
     for p in load_patterns(gtfs, near, paths):
         by_shape[p.shape_id].append(p)
@@ -956,6 +1043,7 @@ def build(
             "periods": {k: {"label": label, "start": h0, "end": h1} for k, (label, h0, h1) in PERIODS.items()},
             "near_stop_m": NEAR_STOP_M,
             "tolerance_m": TOLERANCE_M,
+            "same_m": SAME_M,
             "dominant_share": round(DOMINANT, 2),
             "frequent_min": FREQUENT_MIN,
         },

@@ -9,10 +9,9 @@ Method:
 
 1. Find the shapes that run along each segment of `corridors.geojson`, in each schedule version the days' trips come
    from (`derived/shapes/v1/`, the shapes the tracks were drawn along): gates across the segment every `STEP_M`, from
-   `END_M` in from its start to `END_M` in from its end, crossed in order by a shape, as `corridors.py` finds the
-   shapes on a segment, and within `SAME_M` of its line: tighter than `corridors.py`, whose segments take in ramps and
-   lanes beside them (around the Lincoln Tunnel's helix) whose buses go at other speeds. A shape that covers the
-   segment has a distance along it at the first gate (`a`) and the last (`b`).
+   `END_M` in from its start to `END_M` in from its end, crossed in order by a shape, and along its line, not beside it
+   (`corridors.py`'s `runs_along`), as `corridors.py` finds the shapes on a segment. A shape that covers the segment
+   has a distance along it at the first gate (`a`) and the last (`b`).
 2. For each weekday given, read every bus's movement from its hourly files (`../workers/lib/tracks.ts`): each trip's
    positions, drawn along its trip's shape between reports, simplified to within 10 m. Join each trip's pieces from
    consecutive hours, and look up its shape by its trip id, as the tracks builder did.
@@ -44,9 +43,8 @@ import numpy as np
 import polars as pl
 from click import Choice, argument, group, option
 from scipy.optimize import isotonic_regression
-from shapely import LineString, distance, points
 
-from corridors import STEP_M, Network, Path2D, gate_crossings, to_xy
+from corridors import STEP_M, Network, Path2D, gate_crossings, runs_along, to_xy
 
 err = partial(print, file=sys.stderr)
 
@@ -73,7 +71,6 @@ END_GATES = 2         # a shape runs along a segment if it crosses its gates fro
 SKIP_GATES = 2        # … missing no more than this many in a row, …
 MIN_SPAN = 2 / 3      # … over at least this share of the segment
 DETOUR, DETOUR_M = 1.5, 50.0  # a shape that goes further than this times the distance between a segment's first and last gates, plus this, between them doesn't run along it
-SAME_M = 3.0          # … nor does one further than this from the segment's line, half the way or more: one street's shapes coincide to within a meter or two; a ramp or lane beside it (the Lincoln Tunnel's helix, over 30th St and Marginal Rd N) is 5–12 m off
 RADIUS_M = 35.0       # a point this close to its trip's shape may be on it: GPS strays this far now and then (`shapes.ts`)
 CLOSE_M = 15.0        # GPS puts a bus on its route within this, nearly always (`shapes.ts`)
 BACK_M = 100.0        # a report can put a bus this far back along its shape from the one before (a stale or extrapolated position)
@@ -301,18 +298,17 @@ def segment_gates(features: list[dict]) -> tuple[Network, np.ndarray, np.ndarray
 def covering(features: list[dict], paths: dict[str, Path2D]) -> pl.DataFrame:
     """Each time a shape runs along a segment: through its gates in order, from within `END_GATES` of its first to
     within `END_GATES` of its last, missing no more than `SKIP_GATES` in a row, over at least `MIN_SPAN` of it, and
-    without going much further than the segment between them, and on the segment's line (within `SAME_M`), not
-    beside it. A crossing out of order (a shape passing a gate of another part of the segment, as on a ramp that winds
-    back under itself) is passed over. `a`, `b`: distances along the shape at the first and last gates it crosses;
+    without going much further than the segment between them, and along its line, not beside it (`runs_along`). A
+    crossing out of order (a shape passing a gate of another part of the segment, as on a ramp that winds back under
+    itself) is passed over. `a`, `b`: distances along the shape at the first and last gates it crosses;
     `between_m`: between the segment's first and last gates."""
     net, gates, between = segment_gates(features)
-    lines = [LineString(to_xy(*np.array(f["geometry"]["coordinates"]).T)) for f in features]
     seg_of = np.repeat(np.arange(len(features)), gates)
     k_of = np.concatenate([np.arange(n) for n in gates])
     found = []
-    for shape, g, s in gate_crossings(net, paths):
+    for shape, g, s, offset in gate_crossings(net, paths):
         order = np.lexsort((s, seg_of[g]))
-        segs, ks, ss = seg_of[g][order].tolist(), k_of[g][order].tolist(), s[order].tolist()
+        segs, ks, ss, offs = seg_of[g][order].tolist(), k_of[g][order].tolist(), s[order].tolist(), offset[order]
         used = [False] * len(ks)
         for i in range(len(ks)):
             if used[i]:
@@ -328,11 +324,8 @@ def covering(features: list[dict], paths: dict[str, Path2D]) -> pl.DataFrame:
                     used[j] = True
             seg, k0, k1 = segs[i], ks[run[0]], ks[run[-1]]
             n = gates[seg]
-            if k0 <= END_GATES and k1 >= n - 1 - END_GATES and k1 - k0 >= MIN_SPAN * (n - 1):
-                a, b = ss[run[0]], ss[run[-1]]
-                off = distance(points(paths[shape].at(np.linspace(a, b, 12))), lines[seg])
-                if np.median(off) <= SAME_M:
-                    found.append((seg, shape, a, b, (k1 - k0) / (n - 1) * between[seg]))
+            if k0 <= END_GATES and k1 >= n - 1 - END_GATES and k1 - k0 >= MIN_SPAN * (n - 1) and runs_along(offs[run]):
+                found.append((seg, shape, ss[run[0]], ss[run[-1]], (k1 - k0) / (n - 1) * between[seg]))
     schema = {"seg": pl.Int64, "shape": pl.Utf8, "a": pl.Float64, "b": pl.Float64, "between_m": pl.Float64}
     return (
         pl.DataFrame(found, schema=schema, orient="row")
