@@ -21,6 +21,9 @@ const EXPLORER: Link = { label: 'Charts', href: 'https://njridership.jimmybot.co
 const DRIVE: Link = { label: 'Drive folder', href: DRIVE_URL }
 const BUDGET = 'NJ TRANSIT’s budget answers to the Legislature, and its ridership reports'
 const SCHEDULE = 'NJ TRANSIT’s schedules'
+/** `corridors.geojson` names its streets after OpenStreetMap, so it's under the ODbL */
+const OSM_NAMES = 'street names © OpenStreetMap contributors (ODbL)'
+const OSM: Link = { label: '© OpenStreetMap', href: 'https://www.openstreetmap.org/copyright' }
 const latest = (product: string): Link => ({ label: `${product}.json`, href: `/api/schedule/latest/${product}.json` })
 
 const DATASETS: Dataset[] = [
@@ -56,18 +59,18 @@ const DATASETS: Dataset[] = [
     mode: 'bus',
     what: 'Riders on board, street by street',
     covers: 'Jersey City, an average weekday in April 2025',
-    source: 'Added up from the stop counts, along each route',
+    source: `Added up from the stop counts, along each route; ${OSM_NAMES}`,
     holder: 'here',
-    links: [{ label: 'Map', href: '/?p=r' }, { label: 'corridors.geojson', href: '/files/data/corridors.geojson' }, { label: 'Method', href: `${REPO}/ridership/README.md#riders-on-board-street-by-street-jersey-city` }],
+    links: [{ label: 'Map', href: '/?p=r' }, { label: 'corridors.geojson', href: '/files/data/corridors.geojson' }, { label: 'Method', href: `${REPO}/ridership/README.md#riders-on-board-street-by-street-jersey-city` }, OSM],
   },
   {
     id: 'bus-frequency',
     mode: 'bus',
     what: 'Buses per hour, street by street, by time of day',
     covers: 'Hudson County, today’s schedule',
-    source: SCHEDULE,
+    source: `${SCHEDULE}; ${OSM_NAMES}`,
     holder: 'here',
-    links: [{ label: 'Map', href: '/' }, { label: 'corridors.geojson', href: '/files/data/corridors.geojson' }],
+    links: [{ label: 'Map', href: '/' }, { label: 'corridors.geojson', href: '/files/data/corridors.geojson' }, OSM],
   },
   {
     id: 'bus-stops-paths',

@@ -30,7 +30,7 @@ Any site or script can read these from `https://njt.hccs.dev`:
 
 | Address | What |
 |---|---|
-| [`/data/corridors.geojson`](https://njt.hccs.dev/data/corridors.geojson) | scheduled buses an hour on each Hudson County street, by direction and time of day, and how fast buses really went there ([about](#bus-frequency-map)) |
+| [`/data/corridors.geojson`](https://njt.hccs.dev/data/corridors.geojson) | scheduled buses an hour on each Hudson County street, by direction and time of day, and how fast buses really went there ([about](#bus-frequency-map)); street names from [OpenStreetMap][osm-copyright], so it's under the [ODbL] |
 | [`/data/stops.geojson`](https://njt.hccs.dev/data/stops.geojson), [`/data/routes.json`](https://njt.hccs.dev/data/routes.json) | riders by stop, and by route and month ([about](ridership/README.md)) |
 | [`/data/stops.csv`](https://njt.hccs.dev/data/stops.csv), [`/data/routes.csv`](https://njt.hccs.dev/data/routes.csv) | the same as flat tables: a row per stop and route, and per route and month |
 | [`/catalog.json`](https://njt.hccs.dev/catalog.json) | the [data page]'s list, for other sites' Data pages ([format][`tk-catalog`]): each dataset links to its row, `https://njt.hccs.dev/data#{id}` |
@@ -40,6 +40,8 @@ Any site or script can read these from `https://njt.hccs.dev`:
 | [`/api/live`](https://njt.hccs.dev/api/live) | the last five minutes of every bus's movement, in the same format, from the newest positions (refreshed every few seconds) |
 | `/api/files/get?path=derived/{table}/v1/{date}/{HH}.parquet` | trips, stop predictions and alerts, by UTC hour ([columns](specs/gtfs-archive.md#tables)) |
 | [`/api/schedule`](https://njt.hccs.dev/api/schedule) | statewide products from the latest schedules, rebuilt for each new version ([below](#statewide-schedule-products)) |
+
+`corridors.geojson` names its streets after [OpenStreetMap][osm-copyright], so it's a derivative database under the [Open Database License][ODbL]: credit "© OpenStreetMap contributors", and share what you build from its data under the same license (its `metadata.names` says so too).
 
 From Python's built-in `urllib`, send a `User-Agent` header of your own: Cloudflare turns away its default one (`Python-urllib/3.x`) with a 403. `requests`, `httpx`, curl and browsers work as they are.
 
@@ -138,6 +140,7 @@ NY Waterway's and NYC Ferry's vendor, [Connexionz], publishes both operators' GT
 [`corridors/`](corridors) combines every NJT route on each Hudson County street into one headway, by direction and time of day, from the G2 schedule. It's the evidence layer for proposing a BRT network, and what the [site](#site)'s map draws.
 - The site's [`/routes`](https://njt.hccs.dev/routes) draws the same segments as one line per route, side by side where routes share a street, as a subway map does (`www/src/lib/routeMap.ts`).
 - `corridors.py build` regenerates `corridors.geojson`; `corridors.py top` ranks streets; `spot_check.sql` counts buses independently from the raw schedule.
+- Each segment is named (`street`) after the [OpenStreetMap][osm-copyright] street it runs along for half its length or more: the nearest way within 15 m heading its way (within 30°, and only its way if it's one-way), by name, or else route number ("NJ 495", "US 1/9"). A service road's name (a terminal's bus lane) gives way to its stops', and where OpenStreetMap names nothing there, the segment keeps its stops' street. A segment on ramps is "Ramp from … to …", after the streets the ramps join: those the segments before and after it are on, or else the one a bus turns least onto. Both directions of a street get one name, and one street one spelling. `corridors.py osm-fetch` downloads the streets near the segments from the Overpass API (to `tmp/osm/streets.json`, about 20 MB, not committed); `osm-extract` keeps the stretches within 30 m of a segment, with the tags that name them (`corridors/osm-streets.geojson`, committed, so naming needs no network); `names` renames an existing `corridors.geojson` from it, as `build` does, and rerunning gives a byte-identical file.
 - A ramp or lane that runs more than 3 m beside a street for 40 m or more (`SAME_M`, `MIN_NEW_M`), as around the Lincoln Tunnel's helix and on the 495 approach, is a line of its own: its buses count there, not on the street beside it.
 - Each segment also has its scheduled speed by time of day (`{period}_sched_mph`): its length over the scheduled time between its ends, interpolated along each trip between its stops' times (whole minutes), summed over the period's trips. The schedule spreads time evenly between stops, so set it against `{period}_mph` over a street, not one short segment.
 - `corridors.py riders` adds riders on board to Jersey City's segments, from the 2025 stop counts ([method and checks](ridership/README.md#riders-on-board-street-by-street-jersey-city)).
@@ -153,9 +156,11 @@ NY Waterway's and NYC Ferry's vendor, [Connexionz], publishes both operators' GT
 - Extract the rest of the OPRA PDFs into tidy tables.
 
 ## License
-The code is [MIT](LICENSE). That doesn't cover the data, which comes from NJ TRANSIT (see [Using the data elsewhere](#using-the-data-elsewhere)).
+The code is [MIT](LICENSE). That doesn't cover the data, which comes from NJ TRANSIT (see [Using the data elsewhere](#using-the-data-elsewhere)). Street names in `corridors.geojson`, and `corridors/osm-streets.geojson`, are © OpenStreetMap contributors, under the [ODbL].
 
 [`bus_data.zip`]: https://www.njtransit.com/bus_data.zip
+[osm-copyright]: https://www.openstreetmap.org/copyright
+[ODbL]: https://opendatacommons.org/licenses/odbl/
 [`rail_data.zip`]: https://www.njtransit.com/rail_data.zip
 [tl-bus]: https://www.transit.land/feeds/f-dr5-nj~transit~bus
 [health]: https://njt-monitor.hccs-ctbk.workers.dev/health
