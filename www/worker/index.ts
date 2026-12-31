@@ -52,6 +52,8 @@ interface OgMeta {
   description: string
   url: string
   image: string
+  /** `og:image:type`, if not `image/png` */
+  imageType?: string
   imageAlt: string
   /** Keep search engines out (`/brt`, a draft) */
   noindex?: boolean
@@ -94,8 +96,12 @@ export function ogMeta(url: URL, version: string): OgMeta {
     title: `${section?.title ?? 'Bus replay'} — ${SITE_TITLE}`,
     description: 'Every NJ TRANSIT bus, replayed from the positions it reported, colored by its speed, kind of service or route.',
     url: link,
-    image: mapImage(url.origin, mapView(new URLSearchParams()), version),
-    imageAlt: 'Map of bus frequency in Hudson County',
+    // A still of the replay itself (`public/og-replay.jpg`): `tk-movie-render -w 1200 -h 630 -s 1.25 -g -c chrome
+    // 'https://njt.hccs.dev/replay?mv&clip=261230T1330-261230T1331&mlen=1&cfps=2&ll=40.7650-74.0100+13.1' <dir>`, its last
+    // frame as JPEG
+    image: `${url.origin}/og-replay.jpg?v=${version}`,
+    imageType: 'image/jpeg',
+    imageAlt: 'Replay of NJ TRANSIT buses at 1:30 PM on Wednesday, December 30, 2026: dozens crawling under 6 mph on the approach to the Lincoln Tunnel',
   }
   if (page === 'brt') return {
     title: `DRAFT: BRT lines for discussion — ${SITE_TITLE}`,
@@ -456,6 +462,7 @@ export default {
       .on('meta[property="og:description"]', setContent(meta.description))
       .on('meta[property="og:url"]', setContent(meta.url))
       .on('meta[property="og:image"]', setContent(meta.image))
+      .on('meta[property="og:image:type"]', setContent(meta.imageType ?? 'image/png'))
       .on('meta[property="og:image:alt"]', setContent(meta.imageAlt))
     if (!meta.noindex) return rewriter.transform(response)
     const out = rewriter

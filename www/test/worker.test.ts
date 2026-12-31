@@ -29,7 +29,7 @@ describe('link previews', () => {
       { title: 'Where people ride — NJT data', image: '/og/index.png?t=md&v=v1' },
       { title: 'Every bus route, one line each — NJT data', image: '/og/index.png?v=v1' },
       { title: 'About the route map — NJT data', image: '/og/index.png?v=v1' },
-      { title: 'Bus replay — NJT data', image: '/og/index.png?v=v1' },
+      { title: 'Bus replay — NJT data', image: '/og-replay.jpg?v=v1' },
       { title: 'Where to find the data — NJT data', image: '/og/index.png?v=v1' },
       { title: 'PATH data — NJT data', image: '/og/index.png?v=v1' },
       { title: 'Files — NJT data', image: '/og/index.png?v=v1' },
