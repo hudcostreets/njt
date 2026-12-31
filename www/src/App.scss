@@ -850,3 +850,33 @@ button.more { display: block; margin: 1rem auto 0; padding: 0.5rem 1rem; }
 }
 @keyframes live-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .live-chip.on::before { animation: none; } }
+// The bus the map follows, under the clock: ringed, as on the map, and a way to stop
+.now .follow-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 21em;
+  margin-top: 0.2rem;
+  font-weight: 600;
+  > svg { flex: none; width: 0.95em; height: 0.95em; }
+  .unfollow {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    margin: -0.2rem -0.35rem -0.2rem 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    pointer-events: auto;
+    &:hover { color: var(--text); background: var(--toggle-hover); }
+    svg { width: 0.8rem; height: 0.8rem; }
+    // Bigger to a finger than it looks
+    &::after { content: ''; position: absolute; inset: -0.55rem; }
+  }
+}

@@ -15,8 +15,9 @@ import { hourQuery, useCoverage, useLive, useVersions } from '../lib/data'
 import { clock, clockSeconds, dayEnd, dayStart, decodeEt, encodeEt, etDay, longDay, shortDay } from '../lib/et'
 import { CATCH_UP_S, HOLD_S, liveT, nowS, STALE_S, TRAIL_S as LIVE_TRAIL_S } from '../lib/live'
 import { RATES, rateLabel, rateParam, stepRate } from '../lib/rates'
-import { BIN_S, BUS_COLORS, BUS_SHAPES, COLOR_BYS, defaultStart, type Hour, HOUR_S, hourOf, MAP_STYLE, newestCovered, nextCovered, TRAIL_COLORS, TRAIL_LENGTHS } from '../lib/replay'
-import { boundsOf, routesIn } from '../lib/inView'
+import { BIN_S, BUS_COLORS, BUS_SHAPES, COLOR_BYS, defaultStart, type Hour, HOUR_S, hourOf, MAP_STYLE, newestCovered, nextCovered, speedText, TRAIL_COLORS, TRAIL_LENGTHS } from '../lib/replay'
+import { boundsAround, boundsOf, routesIn } from '../lib/inView'
+import { pathBounds, type Sighting, vehicleAt, vehicleGap } from '../lib/follow'
 import { useSize } from '../lib/useSize'
 import { TRAIL_FADES, TRAIL_SPANS } from '../lib/trails'
 import { useSidewaysRange } from '../lib/sidewaysRange'
@@ -81,6 +82,27 @@ function ago(t: number, now: number): string {
   return min < 60 ? `${clock(t)}, ${min === 1 ? 'a minute' : `${min} minutes`} ago` : `${clock(t)}, ${floor(min / 60)} h ${min % 60} min ago`
 }
 
+/** Spaces that don't break a line: in `12 mph`, `1:30 PM` */
+const unbroken = (s: string) => s.replaceAll(' ', '\u00a0')
+
+/**
+ * The followed bus, under the clock: its route and speed, or since and until when it's off the road, while the map holds
+ * where it was last. It wraps between its parts, not inside them
+ */
+function followText(vehicle: string, hour: Hour | null, at: Sighting | null, gap: { last: number | null, next: number | null } | null, live: boolean): string {
+  const bus = unbroken(`Bus ${vehicle}`)
+  if (!hour) return bus
+  if (at) return [bus, `Route ${hour.routes[at.track]}`, speedText(hour.bins[at.point], hour.speeds[at.point])].map(unbroken).join(' · ')
+  const { last, next } = gap ?? { last: null, next: null }
+  const [from, to] = [last, next].map(t => t === null ? null : unbroken(clock(t)))
+  return `${bus}: no position ${
+    from !== null && to !== null ? `from ${from} to ${to}`
+      : from !== null ? `since ${from}`
+      : to !== null ? `until ${to}`
+      : live ? 'in the last five minutes' : 'this hour'
+  }`
+}
+
 /** The time, every half minute */
 function useNow(): number {
   const [now, setNow] = useState(nowS)
@@ -127,6 +149,8 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   // the default (the buses' colors have their key, under the map)
   const [styleOpen, setStyleOpen] = useState(() => (Object.keys(MAP_STYLE) as (keyof typeof MAP_STYLE)[]).some(k => k !== 'busColors' && mapStyle[k] !== MAP_STYLE[k]))
   const [llz, setLlz] = useUrlState('ll', viewParam, { debounce: 300 })
+  // A bus the map follows, by its vehicle number, across its trips: from its card's button, until the map is dragged
+  const [follow, setFollow] = useUrlState('f', stringParam())
   // Live: the newest positions (`/api/live`), about a minute ago, as the home page shows them, rather than a replay.
   // Reached by playing past the newest replay data, or the chip; left by moving the replay anywhere. Paused, it holds.
   const [live, setLive] = useState(() => url === LIVE && !movie)
@@ -213,6 +237,9 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     seek(next !== null && etDay(next) === day ? next : nextCovered(covered, dayStart(day))!)
   }
   const routes = useMemo(() => data && [...new Set(data.routes)].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })), [data])
+  // Where the followed bus is, as the map draws it; or, while it's off the road, since and until when
+  const sighting = useMemo(() => follow && data ? vehicleAt(data, follow, shown, showsLive ? HOLD_S : 0) : null, [follow, data, shown, showsLive])
+  const gap = useMemo(() => follow && data && !sighting ? vehicleGap(data, follow, shown) : null, [follow, data, sighting, shown])
   const buses = showsLive ? data && headsAt(data, shown, undefined, HOLD_S).count : covered.get(floor(shown / BIN_S) * BIN_S)
   const newestLive = showsLive && data ? newest(data) : null
   const stale = showsLive && data && (newestLive === null || nowS() - newestLive > STALE_S)
@@ -238,6 +265,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
       handler: () => setBusColors(busColors === 'plain' ? COLOR_BYS[0] : COLOR_BYS[(COLOR_BYS.indexOf(busColors) + 1) % COLOR_BYS.length]),
     },
     'replay:all': { label: 'Show all routes', group: 'Replay', defaultBindings: [], handler: () => setRoute(undefined) },
+    ...follow ? { 'replay:unfollow': { label: `Stop following bus ${follow}`, group: 'Replay', keywords: ['follow', 'track'], defaultBindings: [], handler: () => setFollow(undefined) } } : {},
     ...Object.fromEntries((routes ?? []).map(r => [`route:${r}`, {
       label: `Show only route ${r}`, group: 'Routes', keywords: ['bus', 'line'], handler: () => setRoute(r),
     }])),
@@ -265,15 +293,21 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
     return hours
   }, [times, covered])
   const clipData = useQueries({ queries: clipHours.map(h => hourQuery(h, versions?.get(h))), combine: allData })
+  // What a map `width` by `height` shows of `hour` (between `from` and `to`, when given): following a bus, wherever
+  // along its path it goes
+  const viewOf = useCallback((hour: Hour, width: number, height: number, span?: { from: number, to: number }) => {
+    const path = follow ? pathBounds(hour, follow, span) : null
+    return path ? boundsAround(path, llz.zoom, width, height) : boundsOf(llz, width, height)
+  }, [follow, llz])
   const keyRoutes = useMemo(() => {
     if (times) {
       if (!clipData) return undefined
-      const bounds = boundsOf(llz, innerWidth, innerHeight)
-      return new Set(clipData.flatMap(h => [...routesIn(h, bounds, { from: times.from, to: times.to, route: route ?? null })]))
+      const span = { from: times.from, to: times.to }
+      return new Set(clipData.flatMap(h => [...routesIn(h, viewOf(h, innerWidth, innerHeight, span), { ...span, route: route ?? null })]))
     }
     const view = movie ? { width: innerWidth, height: innerHeight } : frameSize
-    return data && view ? routesIn(data, boundsOf(llz, view.width, view.height), { route: route ?? null }) : null
-  }, [times, clipData, llz, route, movie, frameSize, data])
+    return data && view ? routesIn(data, viewOf(data, view.width, view.height), { route: route ?? null }) : null
+  }, [times, clipData, viewOf, route, movie, frameSize, data])
   // A video waits for its key, and its credits
   const movieKeyed = useRef(false)
   useEffect(() => { movieKeyed.current = keyRoutes !== undefined && (credits === 0 || credited !== '') })
@@ -303,6 +337,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
       hour={data ?? null} t={shown} trail={trailLength !== 'auto' ? 60 * Number(trailLength) : showsLive ? LIVE_TRAIL_S : trailFor(rate)}
       hold={showsLive ? HOLD_S : 0} route={route ?? null} onRoute={r => setRoute(r ?? undefined)}
       llz={llz} onMove={setLlz} mode={mode} palette={palette} {...mapStyle}
+      follow={follow ? { vehicle: follow, at: sighting?.position ?? null } : null} onFollow={v => setFollow(v ?? undefined)}
       movie={movie} pixelRatio={px} onFrame={movie ? onFrame : undefined} onCredits={movie ? setCredited : undefined}
       keepFocus={framing}
     />
@@ -311,6 +346,7 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
   const chip = movie || framing ? null : following
     ? <span className="live-chip on" role="status">Live</span>
     : <button type="button" className="live-chip" onClick={goLive} title="Jump to the newest positions (L)">{live ? 'Paused' : 'Go live'}</button>
+  const followed = follow ? followText(follow, data ?? null, sighting, gap, showsLive) : null
   const clockBox = (
     <div className="now">
       <span className="clock-row"><b>{showsLive ? clockSeconds(shown) : clock(shown)}</b>{chip}</span>
@@ -319,6 +355,20 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
         {stale ? (newestLive === null ? 'No positions in the last five minutes' : `No positions since ${clock(newestLive)}`)
           : !has ? (showsLive ? 'Loading…' : 'Nothing captured') : route ? `Route ${route}` : buses !== undefined && `${buses.toLocaleString()} buses statewide`}
       </span>
+      {followed && (
+        <span className="follow-row">
+          {/* As the bus is ringed on the map */}
+          <svg viewBox="0 0 16 16" aria-hidden><circle cx={8} cy={8} r={5.5} fill="none" stroke="currentColor" strokeWidth={2.2} /></svg>
+          <span>{followed}</span>
+          {!movie && !framing && (
+            <Tooltip content="Stop following this bus (dragging the map does too)" mouseOnly>
+              <button type="button" className="unfollow" aria-label={`Stop following bus ${follow}`} onClick={() => setFollow(undefined)}>
+                <svg viewBox="0 0 16 16" aria-hidden><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth={2} strokeLinecap="round" /></svg>
+              </button>
+            </Tooltip>
+          )}
+        </span>
+      )}
     </div>
   )
   // Trails colored as the buses are, however it's put: the menu offers that one way
@@ -433,9 +483,9 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
       </div>
       {framing && frameBox && (
         <VideoMaker
-          box={frameBox} t={t} covered={covered} llz={llz} route={route ?? null} mapStyle={mapStyle} mode={mode} onRecord={pause}
+          box={frameBox} t={t} covered={covered} llz={llz} route={route ?? null} follow={follow ?? null} mapStyle={mapStyle} mode={mode} onRecord={pause}
           onClose={() => setFraming(false)} clockBox={clockBox}
-          keys={frame => keys(data && routesIn(data, boundsOf(llz, frame.width, frame.height), { route: route ?? null }))}
+          keys={frame => keys(data && routesIn(data, viewOf(data, frame.width, frame.height), { route: route ?? null }))}
         />
       )}
       <div className="map-keys">{keys(keyRoutes)}</div>
@@ -461,6 +511,12 @@ function Loaded({ covered, start }: { covered: Map<number, number>, start: numbe
         trails); draws the buses as arrows, pointing where each is heading; and sets how long the trails are, how they fade, and how much
         longer a fast bus&rsquo;s is: as much as its speed, or not at all. Hover over a bus or a trail to see its route alone in color;
         click it to keep it that way. The key under the map lists the services or routes with buses in view this hour.
+      </p>
+      <p>
+        To ride along with one bus, tap or click it, then <b>Follow</b>: the map keeps it in the middle, ringed, as it plays or as you
+        scrub, from one trip to the next, at whatever zoom you pick. While it&rsquo;s off the road, between trips or out of the feed, the
+        map waits where it was last seen, and picks it up when it reappears. Drag the map, or press &times; on its label under the
+        clock, to stop. The page&rsquo;s link keeps following the bus, as does a video made while following it.
       </p>
       <p>
         <b>Service</b> sorts buses by route number, as NJ TRANSIT numbers its routes: the 100s run to New York, and 1&ndash;99 are local routes

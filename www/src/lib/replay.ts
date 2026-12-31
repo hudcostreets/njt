@@ -154,6 +154,9 @@ export function scrubTime(frac: number, start: number, end: number, exact = fals
 }
 export const hourOf = (t: number): number => Math.floor(t / HOUR_S) * HOUR_S
 
+/** A bus's speed, as its card and label put it: `12 mph`, or `Waiting` */
+export const speedText = (bin: number, mph: number): string => bin === PARKED ? 'Waiting' : bin < SPEEDS.length ? `${round(mph)} mph` : ''
+
 /** The counts, by the start of their five minutes */
 export function coverage({ hours }: TracksIndex): Map<number, number> {
   return new Map(hours.flatMap(({ start, buses }) => buses.flatMap((n, i): [number, number][] => n === null ? [] : [[start + i * BIN_S, n]])))

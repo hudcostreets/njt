@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MapboxOverlay } from '@deck.gl/mapbox'
 import { IconLayer, ScatterplotLayer } from '@deck.gl/layers'
 import type { PickingInfo } from '@deck.gl/core'
-import type { Map as MaplibreMap } from 'maplibre-gl'
+import { Event as MapEvent, LngLat, type MapLibreEvent, type Map as MaplibreMap } from 'maplibre-gl'
 import type { LLZ } from 'use-prms'
 import { createMap } from '../lib/basemap'
 import { busAtlas, BUS_ICONS, iconSize } from '../lib/busIcons'
@@ -10,13 +10,13 @@ import { headings } from '../lib/headings'
 import { focusToZoom } from '@rdub/deck-map'
 import { PALETTES, type Mode, type Palette } from '../lib/palette'
 import { type PathTrain, sameTrain, trainWhere } from '../lib/path'
-import { type BusColors, type BusShape, type ColorBy, keyed, MAP_STYLE, type MapStyle, PARKED, schemes, type TrailColors, SERVICES, serviceOf, SPEEDS, type Hour } from '../lib/replay'
+import { type BusColors, type BusShape, type ColorBy, keyed, MAP_STYLE, type MapStyle, PARKED, schemes, type TrailColors, SERVICES, serviceOf, SPEEDS, speedText, type Hour } from '../lib/replay'
 import { OTHER_SERIES, routeHue, SERIES, seriesHues, seriesOf } from '../lib/routeHues'
 import { headsAt, type Heads } from 'tk-replay'
 import { FADES, someTrails, trailsAt, type TrailFade, type Trails, type TrailSpan } from '../lib/trails'
 import { LitTrailLayer, OVER_TRAILS, TRAIL_DEPTH, TrailLayer } from '../lib/trailLayer'
 
-const { max, min, round } = Math
+const { max, min } = Math
 
 type Rgb = [number, number, number]
 const rgb = (hex: string): Rgb => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) as Rgb
@@ -54,6 +54,20 @@ const FADED_BUS = 40
 const LIT_WIDTH = 1.8
 /** Plain buses: white on a dark map, black on a light one */
 const PLAIN: Record<Mode, Rgb> = { dark: [255, 255, 255], light: [17, 17, 24] }
+
+/** The followed bus's ring: this far outside its dot, and this wide (pixels) */
+const RING_GAP = 4
+const RING_WIDTH = 2
+/** How long the camera takes to glide to a bus, when following it starts or it reappears */
+const GLIDE_MS = 600
+const eased = (k: number) => 1 - (1 - k) ** 3
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** The bus the map follows: its vehicle, and where it is at the moment shown, or null while it's off the road */
+export interface Follow {
+  vehicle: string
+  at: readonly [lng: number, lat: number] | null
+}
 
 /** Each trail point's color, `mix` of the way from `under` to its own, and its alpha by how far along its trail it is */
 function paint(trails: Trails, colorOf: (track: number, point: number) => Rgb, under: Rgb, mix: number, fade: (x: number) => number): Uint8Array {
@@ -94,7 +108,7 @@ const pathData = (trails: Trails, colors: Uint8Array) => ({
 })
 
 /** The moment `t` (epoch seconds) of `hour`: each bus as a dot, trailing where it's been, and any PATH trains */
-export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, llz, onMove, mode, palette, busColors = MAP_STYLE.busColors, busShape = MAP_STYLE.busShape, trailColors = MAP_STYLE.trailColors, trailSpan = MAP_STYLE.trailSpan, trailFade = MAP_STYLE.trailFade, movie, pixelRatio, onFrame, onCredits, keepFocus = false }: {
+export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, llz, onMove, follow = null, onFollow, mode, palette, busColors = MAP_STYLE.busColors, busShape = MAP_STYLE.busShape, trailColors = MAP_STYLE.trailColors, trailSpan = MAP_STYLE.trailSpan, trailFade = MAP_STYLE.trailFade, movie, pixelRatio, onFrame, onCredits, keepFocus = false }: {
   /** Null while loading */
   hour: Hour | null
   t: number
@@ -109,6 +123,13 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
   trains?: readonly PathTrain[] | null
   llz: LLZ
   onMove: (llz: LLZ) => void
+  /**
+   * The bus the camera keeps centered, at the zoom the viewer picks, ringed. While it's off the road, the camera holds
+   * where it last was
+   */
+  follow?: Follow | null
+  /** Following a bus, from its card's button, or not, as when the map is dragged. Without it, buses can't be followed */
+  onFollow?: (vehicle: string | null) => void
   mode: Mode
   palette: Palette
   /** What the buses' colors show, or plain */
@@ -151,10 +172,10 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
 
   // Fixed when the map is made
   const withPath = useRef(trains !== undefined)
-  const latest = useRef({ llz, mode, onMove, onFrame, onCredits, keepFocus })
+  const latest = useRef({ llz, mode, onMove, onFollow, onFrame, onCredits, keepFocus })
   // Fixed when the map is made
   const ratio = useRef(pixelRatio)
-  useEffect(() => { latest.current = { llz, mode, onMove, onFrame, onCredits, keepFocus } })
+  useEffect(() => { latest.current = { llz, mode, onMove, onFollow, onFrame, onCredits, keepFocus } })
   const focus = useRef<ReturnType<typeof focusToZoom> | null>(null)
 
   useEffect(() => {
@@ -182,8 +203,8 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
     for (const event of ['styledata', 'sourcedata', 'idle'] as const) created.map.on(event, readCredits)
     const deck = new MapboxOverlay({ interleaved: false, useDevicePixels: ratio.current ?? true, layers: [], pickingRadius: 12, onAfterRender: () => latest.current.onFrame?.(drawn.current, created.map) })
     created.map.addControl(deck)
-    // For checks that pick from the page (`pickObject`) in a dev build
-    if (import.meta.env.DEV) Object.assign(window, { replayDeck: deck })
+    // For checks that pick from the page (`pickObject`), or watch the camera, in a dev build
+    if (import.meta.env.DEV) Object.assign(window, { replayDeck: deck, replayMap: created.map })
     overlay.current = deck
     focus.current = movie ? null : focusToZoom(created.map, container.current!.parentElement!, setFocused)
     if (latest.current.keepFocus) focus.current?.hold(true)
@@ -199,6 +220,99 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
 
   useEffect(() => { setMode.current?.(mode) }, [mode])
   useEffect(() => { focus.current?.hold(keepFocus) }, [keepFocus])
+
+  // Following a bus: where it is (held while it's off the road), whether it's off the road, and a glide there from
+  // wherever the camera was, when following starts from its card or it reappears
+  const vehicle = follow?.vehicle ?? null
+  const [lng, lat] = follow?.at ?? [NaN, NaN]
+  const tracking = useRef(false)
+  const target = useRef<[number, number] | null>(null)
+  const gone = useRef(true)
+  const glide = useRef<{ from: [number, number], start: number } | null>(null)
+  const glideFrame = useRef(0)
+  const glideNext = useRef(false)
+  const settle = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(settle.current), [])
+  /** Where the camera centers: on the bus, or partway there while gliding */
+  const aim = useCallback((): [number, number] | null => {
+    const to = target.current
+    const g = glide.current
+    if (!to || !g) return to
+    const k = eased(min(1, (performance.now() - g.start) / GLIDE_MS))
+    return [g.from[0] + k * (to[0] - g.from[0]), g.from[1] + k * (to[1] - g.from[1])]
+  }, [])
+  // Each frame, the camera moves to the bus. Not with `jumpTo`, which stops the map's handlers, cancelling any gesture
+  // under way, so that while it played the map couldn't be zoomed, or dragged away from the bus: rather, the center of
+  // its transform (a public field, if a low-level one), then a `move`, on which MapLibre redraws, with its tiles, and
+  // deck follows
+  const recenter = useCallback((m: MaplibreMap) => {
+    const at = aim()
+    if (!at) return
+    m.transform.setCenter(new LngLat(...at))
+    m.fire(new MapEvent('move'))
+    if (movie) return
+    // The URL's view, once the camera settles, as after a drag: not every frame
+    clearTimeout(settle.current)
+    settle.current = setTimeout(() => {
+      const { lng, lat } = m.getCenter()
+      latest.current.onMove({ lat, lng, zoom: m.getZoom() })
+    }, 400)
+  }, [aim, movie])
+  useEffect(() => {
+    const m = map.current
+    if (!m || vehicle === null) return
+    tracking.current = true
+    target.current = null
+    gone.current = true
+    // A zoom (by gesture, button or double click), as it goes, centers on the bus too, rather than drifting off it until
+    // its next step. Dragging the map lets go of it; two fingers moving together don't, as they pinch to zoom
+    m.transformCameraUpdate = () => {
+      const at = aim()
+      return at ? { center: new LngLat(...at) } : {}
+    }
+    const release = () => {
+      tracking.current = false
+      glide.current = null
+      glideNext.current = false
+      cancelAnimationFrame(glideFrame.current)
+      m.transformCameraUpdate = null
+    }
+    const onDrag = ({ originalEvent: e }: MapLibreEvent<MouseEvent | TouchEvent | undefined>) => {
+      if (e && 'touches' in e && e.touches.length > 1) return
+      release()
+      latest.current.onFollow?.(null)
+    }
+    m.on('dragstart', onDrag)
+    return () => {
+      m.off('dragstart', onDrag)
+      release()
+    }
+  }, [vehicle, movie, aim])
+  useEffect(() => {
+    const m = map.current
+    if (!m || !tracking.current) return
+    if (Number.isNaN(lng)) {
+      gone.current = true
+      return
+    }
+    // Gliding when following starts from the card, or the bus reappears; not in a video, which cuts, nor from a link,
+    // which starts on the bus
+    const back = gone.current && (glideNext.current || target.current !== null)
+    target.current = [lng, lat]
+    gone.current = false
+    glideNext.current = false
+    if (back && !movie && !reducedMotion()) {
+      const { lng, lat } = m.getCenter()
+      glide.current = { from: [lng, lat], start: performance.now() }
+      cancelAnimationFrame(glideFrame.current)
+      // Frame by frame, whether or not the replay is playing
+      glideFrame.current = requestAnimationFrame(function step() {
+        if (glide.current && performance.now() - glide.current.start >= GLIDE_MS) glide.current = null
+        recenter(m)
+        if (glide.current) glideFrame.current = requestAnimationFrame(step)
+      })
+    } else if (!glide.current) recenter(m)
+  }, [vehicle, lng, lat, movie, recenter])
 
   // The buses' and trails' colors: a point's, by its speed, or its track's
   const { bus, trail: trailBy } = schemes({ busColors, trailColors })
@@ -335,10 +449,25 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
       ]
     })() : []
     drawn.current = hour ? t : null
+    // The followed bus, ringed in the text's color, as the label naming it is
+    const ring = hour && !Number.isNaN(lng) ? new ScatterplotLayer<readonly [number, number]>({
+      id: 'followed',
+      data: [[lng, lat]],
+      getPosition: p => [p[0], p[1]],
+      radiusUnits: 'pixels',
+      getRadius: radius + RING_GAP,
+      filled: false,
+      stroked: true,
+      lineWidthUnits: 'pixels',
+      getLineWidth: RING_WIDTH,
+      getLineColor: ink,
+      parameters: OVER_TRAILS,
+    }) : null
     overlay.current.setProps({
       onHover, onClick,
       layers: [
         ...buses,
+        ring,
         // Larger than the buses, and ringed in the text color rather than the background's: PATH's red, orange and
         // blue are close to the buses' speed colors
         trains && new ScatterplotLayer<PathTrain>({
@@ -358,7 +487,7 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
         }),
       ],
     })
-  }, [hour, t, trail, trailSpan, trailFade, trailBy, trailColorOf, surface, spot, hold, route, trains, busColorOf, busShape, palette, llz, movie, onHover, onClick])
+  }, [hour, t, trail, trailSpan, trailFade, trailBy, trailColorOf, surface, spot, hold, route, trains, busColorOf, busShape, palette, llz, movie, onHover, onClick, lng, lat, ink])
 
   // The picked bus's or train's card rides along with it
   const found = hour && picked?.vehicle !== undefined ? find(hour, t, picked.vehicle, hold) : null
@@ -424,13 +553,23 @@ export function ReplayMap({ hour, t, trail, hold = 0, route, onRoute, trains, ll
               {route === null ? `Show only route ${hour.routes[found.track]}` : 'Show all routes'}
             </button>
           )}
+          {cardPinned && onFollow && (
+            <button type="button" className="more" onClick={() => {
+              const on = vehicle !== hour.vehicles[found.track]
+              glideNext.current = on
+              onFollow(on ? hour.vehicles[found.track] : null)
+              // The bus is ringed, and named over the map, while it's followed
+              setPinned(null)
+              setHovered(null)
+            }}>
+              {vehicle === hour.vehicles[found.track] ? 'Stop following' : `Follow bus ${hour.vehicles[found.track]}`}
+            </button>
+          )}
         </aside>
       )}
     </div>
   </>
 }
-
-const speedText = (bin: number, mph: number) => bin === PARKED ? 'Waiting' : bin < SPEEDS.length ? `${round(mph)} mph` : ''
 
 /** A route's color, by service or by route */
 const routeColor = (palette: Palette, mode: Mode, route: string, colorBy: ColorBy) =>

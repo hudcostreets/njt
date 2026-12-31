@@ -17,10 +17,12 @@ pnpm dev:worker   # the API (port 8467), reading the live bucket; the live map, 
 
 A build file that's missing, as when a page from a new deploy asks an edge still serving the old one, is a 404 that nothing caches, not the app's `index.html`; and a page whose lazy chunk fails to load reloads once (at most once a minute).
 
-`/replay` has a movie mode that draws a whole video from its URL: `?mv&clip=<from>-<to>&mlen=<seconds>&cfps=<fps>`, Eastern times, plus the view's own params (`ll`, `r`, `x`, `T`). Visitors record it in their own browser with the Download video button. [`tk-movie-render`] records it with Playwright (installed Chrome here, `-c chrome`) and ffmpeg, as an MP4, or as PNG frames in a directory, to compare two builds byte for byte. `-s 1.5` draws at 1.5 canvas pixels per CSS pixel, and `-g` uses this machine's GPU:
+`/replay` has a movie mode that draws a whole video from its URL: `?mv&clip=<from>-<to>&mlen=<seconds>&cfps=<fps>`, Eastern times, plus the view's own params (`ll`, `r`, `x`, `T`, and `f`). `f=<vehicle>` follows one bus, as the page's Follow button does: the camera stays on it, at `ll`'s zoom, across its trips and hours, holding where it was last seen while it's off the road. Visitors record it in their own browser with the Download video button. [`tk-movie-render`] records it with Playwright (installed Chrome here, `-c chrome`) and ffmpeg, as an MP4, or as PNG frames in a directory, to compare two builds byte for byte. `-s 1.5` draws at 1.5 canvas pixels per CSS pixel, and `-g` uses this machine's GPU:
 
 ```bash
 npx tk-movie-render -w 1080 -h 1350 -s 1.5 -g -c chrome 'http://localhost:8466/replay?mv&clip=261219T1600-261219T2000&mlen=40&cfps=30&ll=40.7420-74.0600+11.35' tmp/movies/evening.mp4
+# Bus 22048, on the 166, from Port Authority through the Lincoln Tunnel
+npx tk-movie-render -w 1080 -h 1920 -s 2.5 -g -c chrome 'http://localhost:8466/replay?mv&clip=261230T1330-261230T1345&mlen=15&cfps=30&f=22048&ll=40.7610-74.0028+15' tmp/movies/bus-22048.mp4
 ```
 
 ### Using the data elsewhere

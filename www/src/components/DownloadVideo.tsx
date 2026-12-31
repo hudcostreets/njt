@@ -94,13 +94,15 @@ export function MovieFoot({ credits, children }: { credits: string | null, child
  * movie-mode page draws each frame at the frame's size, so the video looks as the frame does, at any resolution; it
  * renders in a visible iframe (a hidden one's animation frames can stall), and `tk-movie`'s recorder encodes it.
  */
-export function VideoMaker({ box, t, covered, llz, route, mapStyle, mode, onRecord, onClose, clockBox, keys }: {
+export function VideoMaker({ box, t, covered, llz, route, follow = null, mapStyle, mode, onRecord, onClose, clockBox, keys }: {
   /** The map's frame, where the video's is drawn */
   box: HTMLElement
   t: number
   covered: Map<number, number>
   llz: LLZ
   route: string | null
+  /** A bus the video follows: its vehicle */
+  follow?: string | null
   /** How the map draws its buses and trails */
   mapStyle: MapStyle
   mode: Mode
@@ -177,7 +179,7 @@ export function VideoMaker({ box, t, covered, llz, route, mapStyle, mode, onReco
     const controller = new AbortController()
     abort.current = controller
     const take: Take = {
-      src: movieUrl({ from, to, seconds, llz: frameView(llz, scale), route, ...mapStyle, mode, px: video.width / page.width, credits: CREDITS[options.credits].seconds }),
+      src: movieUrl({ from, to, seconds, llz: frameView(llz, scale), route, follow, ...mapStyle, mode, px: video.width / page.width, credits: CREDITS[options.credits].seconds }),
       page, video, name: videoName(from, to, mapStyle.busColors),
     }
     setPhase({ kind: 'recording', take, done: 0, total: 0 })
@@ -212,7 +214,7 @@ export function VideoMaker({ box, t, covered, llz, route, mapStyle, mode, onReco
     } finally {
       if (abort.current === controller) abort.current = null
     }
-  }, [onRecord, from, to, seconds, llz, scale, route, mapStyle, mode, video, page, options.credits])
+  }, [onRecord, from, to, seconds, llz, scale, route, follow, mapStyle, mode, video, page, options.credits])
 
   const save = useCallback(async () => {
     if (phase.kind !== 'done') return
