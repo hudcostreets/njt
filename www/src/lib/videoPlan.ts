@@ -130,12 +130,14 @@ export function creditsParam(q: URLSearchParams): number | null {
   return seconds >= 0 ? seconds : null
 }
 
-export function movieUrl({ from, to, seconds, llz, route, mode, px, credits = null, ...style }: {
+export function movieUrl({ from, to, seconds, llz, route, follow = null, mode, px, credits = null, ...style }: {
   from: number
   to: number
   seconds: number
   llz: LLZ
   route: string | null
+  /** A bus the view follows (`f`): its vehicle */
+  follow?: string | null
   mode: Mode
   px: number
   /** How long the credits show (`CREDITS`); null, throughout */
@@ -154,6 +156,7 @@ export function movieUrl({ from, to, seconds, llz, route, mode, px, credits = nu
   const x = rateParam.encode(nearestRate((to - from) / 60 / seconds))
   if (x) params.set('x', x)
   if (route) params.set('r', route)
+  if (follow) params.set('f', follow)
   const { busColors, busShape, trailColors, trailLength, trailSpan, trailFade } = { ...MAP_STYLE, ...style }
   if (busColors !== MAP_STYLE.busColors) params.set('c', busColors)
   if (busShape !== MAP_STYLE.busShape) params.set('bs', busShape)

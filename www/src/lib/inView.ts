@@ -20,6 +20,13 @@ export function boundsOf({ lat, lng, zoom }: LLZ, width: number, height: number)
   return [lngAt(x - width / 2), latAt(y + height / 2), lngAt(x + width / 2), latAt(y - height / 2)]
 }
 
+/** What `width` by `height` maps at `zoom` show, centered anywhere in `[w, s, e, n]`: e.g. along a followed bus's path */
+export function boundsAround([w, s, e, n]: Bounds, zoom: number, width: number, height: number): Bounds {
+  const [west, south] = boundsOf({ lat: s, lng: w, zoom }, width, height)
+  const [, , east, north] = boundsOf({ lat: n, lng: e, zoom }, width, height)
+  return [west, south, east, north]
+}
+
 /**
  * The routes with a bus inside `bounds` at some point in `hour`: between `from` and `to` (epoch seconds), when given,
  * and only `route`, when given

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Heads } from 'tk-replay'
 import { headings } from '../src/lib/headings'
-import { boundsOf, routesIn } from '../src/lib/inView'
+import { boundsAround, boundsOf, routesIn } from '../src/lib/inView'
 import { PARKED, type Hour } from '../src/lib/replay'
 
 const FROM = 1_800_000_000
@@ -31,6 +31,15 @@ describe('boundsOf', () => {
     expect(round(boundsOf({ lat: 0, lng: 0, zoom: 0 }, 256, 256))).toEqual([-90, -66.5133, 90, 66.5133])
     // Zoom 12's world is 512 × 2¹² pixels across, so 400 of them are 0.0687° of longitude; 300, at 40.72°N, 0.039° of latitude
     expect(round(boundsOf({ lat: 40.72, lng: -74.05, zoom: 12 }, 400, 300))).toEqual([-74.0843, 40.7005, -74.0157, 40.7395])
+  })
+})
+
+describe('boundsAround', () => {
+  it('spans the views centered anywhere in an area: as far as one at its corners reaches', () => {
+    // Centered at one point, the one view
+    expect(round(boundsAround([-74.05, 40.72, -74.05, 40.72], 12, 400, 300))).toEqual([-74.0843, 40.7005, -74.0157, 40.7395])
+    // Half of 400 pixels is 0.0343° of longitude either side; 150 pixels, 0.0195° of latitude, at 40.7°N and at 40.75°N
+    expect(round(boundsAround([-74.1, 40.7, -74.0, 40.75], 12, 400, 300))).toEqual([-74.1343, 40.6805, -73.9657, 40.7695])
   })
 })
 

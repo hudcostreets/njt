@@ -36,6 +36,9 @@ describe('videoPlan', () => {
       from: at('261220T0800'), to: at('261220T0900'), seconds: 30, llz: { lat: 40.7, lng: -74, zoom: 11 }, route: null, mode: 'dark', px: 1,
       busColors: 'plain', busShape: 'arrow', trailColors: 'speed', trailLength: '2', trailSpan: 'time', trailFade: 'quick',
     }).split(/[?&]/).slice(-7)).toEqual(['x=2', 'c=plain', 'bs=arrow', 'tr=speed', 'tl=2', 'ts=time', 'tf=quick'])
+    // Following a bus
+    expect(movieUrl({ from: at('261220T0800'), to: at('261220T0900'), seconds: 30, llz: { lat: 40.7, lng: -74, zoom: 14 }, route: null, follow: '22048', mode: 'dark', px: 1 }).split(/[?&]/).slice(-3))
+      .toEqual(['T=d', 'x=2', 'f=22048'])
   })
 
   it('shows the credits for a video’s first 5 s, then fades them over a second; or throughout, or not at all', () => {
