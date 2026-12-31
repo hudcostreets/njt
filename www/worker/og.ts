@@ -56,6 +56,7 @@ function mapSvg(key: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${MAP_W}" height="${MAP_H}" viewBox="0 0 ${MAP_W} ${MAP_H}"><path d="${data.county}Z" fill="#24243f" stroke="#4a4a70" stroke-width="1.5"/>${groups}</svg>`
 }
 
+/** The map's card: its streets are named from OpenStreetMap (ODbL), so the foot credits it */
 export function mapCard(view: MapView): string {
   const key = `${view.period}${view.stopping ? '_s' : ''}`
   const { title, subtitle } = mapTitles(view)
@@ -69,7 +70,7 @@ export function mapCard(view: MapView): string {
     span(`font-size:54px;font-weight:700;line-height:1.05;color:${TEXT};`, title) +
     span(`font-size:24px;line-height:1.3;color:${MUTED};margin-top:12px;margin-bottom:26px;`, subtitle) +
     rows +
-    div('flex-grow:1;flex-direction:column;justify-content:flex-end;', span(`font-size:20px;color:${MUTED};`, SITE)))
+    div('flex-grow:1;flex-direction:column;justify-content:flex-end;', span(`font-size:20px;color:${MUTED};`, `${SITE} · Street names © OpenStreetMap`)))
   return div(`width:${W}px;height:${H}px;background:${surface};flex-direction:row;font-family:'Inter';`,
     text + `<img src="data:image/svg+xml;base64,${btoa(mapSvg(key))}" width="${MAP_W}" height="${MAP_H}"/>`)
 }
