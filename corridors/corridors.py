@@ -12,6 +12,7 @@ Method ("virtual screenlines"):
 3. Every `STEP_M` along that network, put a gate across the street (`TOLERANCE_M` to each side), and find every shape that crosses it in the same direction, and how far from the line.
 4. Runs of gates crossed by the same shapes become one segment, measured at a gate in the middle of the run. A shape crossing a line's gates counts on it only along it, not where it's `beside` it (a stretch of `MIN_NEW_M` or more over `SAME_M` off): there, a ramp or lane beside a street, which step 2 merged into the street's line, gets a line of its own (`add_beside`), and its buses count on that.
 5. Match each trip's stops to its shape, interpolate the time it crosses the gate, and count crossings by period.
+6. Scheduled speed (`{period}_sched_mph`): the distance from a segment's first gate to its last over the time between them, interpolated the same way, summed over the trips crossing it in the period. A trip counts only where its stops' times cover the whole segment. Stop times are whole minutes, so a short segment's figure is coarse.
 
 `riders` then adds Jersey City's weekday riders on board to the segments, from stop counts (see `../ridership/README.md`).
 """
@@ -75,6 +76,7 @@ MIN_RUN_M = 60.0       # absorb shorter runs of gates into their neighbours
 MAX_SEGMENT_M = 800.0  # divide longer runs, so that each is measured close to where it's drawn
 NAMING_SHARE = 0.1     # name a segment after its stops only if this share of its buses use them
 NEAR_STOP_M = 300.0    # a trip "serves" a gate if it has a stop within this distance, along its route
+MPH = 2.236936         # per m/s
 OPPOSITE_M = 35.0      # look this far across the street for the other direction
 SAME_LINE_M = 5.0      # two directions this close share a centerline, so a street name
 SIMPLIFY_M = 1.5       # tolerance for simplifying output geometry
@@ -530,23 +532,46 @@ def name_directions(features: list[dict]) -> None:
         f["properties"]["dir"] = (("Westbound", "Eastbound"), ("Southbound", "Northbound"))[axis][int(d[axis] > 0)]
 
 
+def scheduled_at(p: Pattern, s: float) -> np.ndarray:
+    """When each of a pattern's trips is scheduled to pass `s` along its shape, between its stops' times"""
+    i = int(np.clip(np.searchsorted(p.stop_s, s), 1, len(p.stops) - 1))
+    a, b = p.stop_s[i - 1], p.stop_s[i]
+    w = float(np.clip((s - a) / (b - a), 0, 1)) if b > a else 0.0
+    return p.times[:, i - 1] * (1 - w) + p.times[:, i] * w
+
+
+def spans(line: list[Crossings], a: int, b: int) -> dict[str, tuple[float, float]]:
+    """Where along each shape crossing a line's gates `a` to `b` (inclusive) it crosses the first and the last"""
+    out: dict[str, tuple[float, float]] = {}
+    for c in line[a:b + 1]:
+        for k, s in c.items():
+            out[k] = (out[k][0], s) if k in out else (s, s)
+    return out
+
+
 def measure(
     crossings: Crossings,
     by_shape: dict[str, list[Pattern]],
+    span: dict[str, tuple[float, float]] | None = None,
 ) -> pl.DataFrame:
-    """One row per bus crossing a gate: route, trip, headsign, time, and whether it stops nearby."""
+    """One row per bus crossing a gate: route, trip, headsign, time, and whether it stops nearby. With each shape's
+    `span` of the segment (`spans`), also its scheduled metres and seconds over it (`m`, `sec`), where its stops' times
+    cover all of it."""
     rows = []
     for shape_id, s in crossings.items():
+        s0, s1 = (span or {}).get(shape_id, (s, s))
         for p in by_shape[shape_id]:
             if not p.stop_s[0] - OFF_END_M <= s <= p.stop_s[-1] + OFF_END_M:
                 continue
-            i = int(np.clip(np.searchsorted(p.stop_s, s), 1, len(p.stops) - 1))
-            a, b = p.stop_s[i - 1], p.stop_s[i]
-            w = float(np.clip((s - a) / (b - a), 0, 1)) if b > a else 0.0
-            t = p.times[:, i - 1] * (1 - w) + p.times[:, i] * w
+            t = scheduled_at(p, s)
             serves = bool(np.abs(p.stop_s - s).min() <= NEAR_STOP_M)
-            rows.extend((p.route, trip, sign, float(at), serves) for trip, sign, at in zip(p.trip_ids, p.headsigns, t))
-    return pl.DataFrame(rows, schema={"route": pl.Utf8, "trip": pl.Utf8, "headsign": pl.Utf8, "t": pl.Float64, "serves": pl.Boolean}, orient="row")
+            if p.stop_s[0] <= s0 < s1 <= p.stop_s[-1]:
+                m, sec = s1 - s0, scheduled_at(p, s1) - scheduled_at(p, s0)
+            else:
+                m, sec = None, np.full(len(t), None)
+            rows.extend((p.route, trip, sign, float(at), serves, m, dt) for trip, sign, at, dt in zip(p.trip_ids, p.headsigns, t, sec))
+    schema = {"route": pl.Utf8, "trip": pl.Utf8, "headsign": pl.Utf8, "t": pl.Float64, "serves": pl.Boolean, "m": pl.Float64, "sec": pl.Float64}
+    return pl.DataFrame(rows, schema=schema, orient="row")
 
 
 def route_key(route: str) -> tuple[int, str]:
@@ -555,7 +580,8 @@ def route_key(route: str) -> tuple[int, str]:
 
 
 def summarize(buses: pl.DataFrame) -> dict:
-    """Per-period figures for the buses crossing one gate, for all of them (`""`) and only those that stop nearby (`"_s"`)."""
+    """Per-period figures for the buses crossing one gate, for all of them (`""`) and only those that stop nearby (`"_s"`),
+    and their scheduled speed (`_sched_mph`) over the segment, for all of them."""
     props: dict = {}
     routes: dict[str, dict] = {}
     for sign, route, n in buses.group_by("headsign", "route").len().sort("len", "headsign", descending=[True, False]).select("headsign", "route", "len").iter_rows():
@@ -579,6 +605,9 @@ def summarize(buses: pl.DataFrame) -> dict:
             }
             for route, count in per_route.items():
                 routes[route][f"{pid}{suffix}"] = count
+        timed = buses.filter(pl.col("t").is_between(h0 * 3600, h1 * 3600, closed="left")).drop_nulls("sec")
+        sec = timed["sec"].sum()
+        props[f"{pid}_sched_mph"] = round(timed["m"].sum() / sec * MPH, 1) if sec > 0 else None
     props["day_n"] = buses.height
     props["routes"] = sorted(routes.values(), key=lambda r: route_key(r["route"]))
     return props
@@ -1003,7 +1032,7 @@ def build(
     unused = 0
     for xy, heading, line in zip(net.xy, net.heading, crossings):
         for a, b, g in split_runs(line):
-            buses = measure(line[g], by_shape)
+            buses = measure(line[g], by_shape, spans(line, a, b))
             if not buses.height:
                 unused += 1
                 continue
@@ -1046,6 +1075,7 @@ def build(
             "same_m": SAME_M,
             "dominant_share": round(DOMINANT, 2),
             "frequent_min": FREQUENT_MIN,
+            "sched_mph": "`{period}_sched_mph`: scheduled mph over each segment, from its first gate to its last: total distance over total scheduled time of the trips crossing it in the period, interpolated along each trip's shape between its stops' times (whole minutes)",
         },
         "features": features,
     }

@@ -2,7 +2,7 @@
 import numpy as np
 from shapely.geometry import box
 
-from corridors import Network, Path2D, add_beside, beside, build_network, cross_gates, runs_along, split_runs
+from corridors import Network, Path2D, Pattern, add_beside, beside, build_network, cross_gates, measure, runs_along, split_runs, summarize
 
 REGION = box(-1000, -1000, 1000, 1000)
 
@@ -63,3 +63,39 @@ def test_a_lane_beside_only_part_of_a_street_gets_a_line_there():
         # From a gate before the stretch beside to one after it, each within `SAME_M` of the street
         [[192.6, -2.3], [607.4, -2.3]],
     )
+
+
+def test_scheduled_speed_over_a_segment():
+    p = Pattern(
+        route="1",
+        shape_id="a",
+        stops=["x", "y", "z"],
+        stop_s=np.array([0.0, 400.0, 800.0]),
+        trip_ids=["t1", "t2", "t3"],
+        headsigns=["1 There"] * 3,
+        # Seconds after midnight at each stop: two in the AM peak, one at midday
+        times=np.array([
+            [7 * 3600, 7 * 3600 + 60, 7 * 3600 + 180],
+            [8 * 3600, 8 * 3600 + 120, 8 * 3600 + 240],
+            [10 * 3600, 10 * 3600 + 60, 10 * 3600 + 120],
+        ], float),
+    )
+    # The segment runs from 200 to 600 m along the shape, and its gate is at 300 m
+    buses = measure({"a": 300.0}, {"a": [p]}, {"a": (200.0, 600.0)})
+    assert buses.select("trip", "t", "m", "sec").rows() == [
+        ("t1", 7 * 3600 + 45, 400.0, 90.0),
+        ("t2", 8 * 3600 + 90, 400.0, 120.0),
+        ("t3", 10 * 3600 + 45, 400.0, 60.0),
+    ]
+    props = summarize(buses)
+    # AM: 800 m in 210 s; midday: 400 m in 60 s
+    assert {k: props[f"{k}_sched_mph"] for k in ("am", "md", "pm", "ev")} == {"am": 8.5, "md": 14.9, "pm": None, "ev": None}
+
+
+def test_no_scheduled_speed_past_a_trips_last_stop():
+    p = Pattern(
+        route="1", shape_id="a", stops=["x", "y"], stop_s=np.array([0.0, 400.0]), trip_ids=["t1"], headsigns=["1 There"],
+        times=np.array([[7 * 3600, 7 * 3600 + 60]], float),
+    )
+    buses = measure({"a": 350.0}, {"a": [p]}, {"a": (300.0, 450.0)})
+    assert (buses.height, summarize(buses)["am_sched_mph"]) == (1, None)

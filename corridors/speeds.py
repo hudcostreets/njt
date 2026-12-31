@@ -44,7 +44,7 @@ import polars as pl
 from click import Choice, argument, group, option
 from scipy.optimize import isotonic_regression
 
-from corridors import STEP_M, Network, Path2D, gate_crossings, runs_along, to_xy
+from corridors import MPH, STEP_M, Network, Path2D, gate_crossings, runs_along, to_xy
 
 err = partial(print, file=sys.stderr)
 
@@ -82,7 +82,6 @@ WAIT_M, WAIT_S = 15.0, 240.0  # a bus that moves slower than this per this long,
 MAX_PASS_S = 1800.0   # longer between gates than this, and it's not one pass
 MAX_MPH = 65.0        # faster is an error
 MIN_RUNS = 8          # fewer passes than this in a period, and the segment gets no speed for it
-MPH = 2.236936        # per m/s
 HOUR_S = 3600
 
 MAGIC = 0x54544A4E    # 'NJTT'
